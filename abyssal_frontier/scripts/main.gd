@@ -9,7 +9,7 @@ func _ready() -> void:
 	_build_atmosphere()
 	_build_facility()
 	player = PLAYER_SCENE.instantiate()
-	player.position = Vector3(0, 1.15, 8)
+	player.position = Vector3(0, 0.1, 8)
 	add_child(player)
 	_spawn_enemy(Vector3(0, 1.5, -9))
 	_spawn_enemy(Vector3(-7, 1.5, -15))
