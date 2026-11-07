@@ -1,0 +1,27 @@
+[gd_scene load_steps=5 format=3]
+[ext_resource type="Script" path="res://scripts/enemy_drone.gd" id="1"]
+[sub_resource type="SphereShape3D" id="SphereShape_drone"]
+radius = 0.72
+[sub_resource type="SphereMesh" id="SphereMesh_drone"]
+radius = 0.72
+height = 1.44
+[sub_resource type="StandardMaterial3D" id="DroneMaterial"]
+albedo_color = Color(0.55, 0.12, 0.08, 1)
+metallic = 0.9
+roughness = 0.24
+emission_enabled = true
+emission = Color(0.65, 0.06, 0.025, 1)
+emission_energy_multiplier = 1.2
+[node name="HunterDrone" type="CharacterBody3D"]
+collision_layer = 2
+collision_mask = 1
+script = ExtResource("1")
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+shape = SubResource("SphereShape_drone")
+[node name="Visual" type="MeshInstance3D" parent="."]
+mesh = SubResource("SphereMesh_drone")
+material_override = SubResource("DroneMaterial")
+[node name="Eye" type="OmniLight3D" parent="."]
+light_color = Color(1, 0.08, 0.025, 1)
+light_energy = 2.2
+omni_range = 4.5
