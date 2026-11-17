@@ -1,5 +1,7 @@
 # Godot Games & Prototypes
 
+[![Godot tests](https://github.com/BezaleelPaul/godot-games-and-prototypes/actions/workflows/godot-tests.yml/badge.svg)](https://github.com/BezaleelPaul/godot-games-and-prototypes/actions/workflows/godot-tests.yml)
+
 Game projects, prototypes and UI frameworks built in the Godot engine.
 
 ## Projects
@@ -16,7 +18,17 @@ Game projects, prototypes and UI frameworks built in the Godot engine.
 
 ## Testing
 
+Requires Godot 4.7+. Import assets on a fresh checkout first, then run either
+suite; both exit non-zero on failure.
+
 ```bash
-godot --headless --path abyssal_frontier res://tests/GameTests.tscn
-godot --headless --path abyssal_frontier res://tests/FlowTest.tscn
+godot --headless --path abyssal_frontier --import
+godot --headless --path abyssal_frontier res://tests/GameTests.tscn   # 65 gameplay checks
+godot --headless --path abyssal_frontier res://tests/FlowTest.tscn   # menu → dive → sector flow
 ```
+
+CI runs both suites on every push and pull request.
+
+## License
+
+MIT — see [LICENSE](./LICENSE).
