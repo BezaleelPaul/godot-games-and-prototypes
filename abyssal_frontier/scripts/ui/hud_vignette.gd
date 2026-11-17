@@ -1,15 +1,27 @@
 class_name HudVignette
 extends Control
-## Dark edge treatment, damage flash and low-oxygen warning pulse.
+## Baked screen vignette plus lightweight damage / low-oxygen feedback.
+
+const TEX := preload("res://assets/textures/vignette.png")
 
 var player: Player = null
 var _time := 0.0
 var _damage := 0.0
+var _bg: TextureRect
 
 
 func _ready() -> void:
 	UI.anchor_full(self)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bg = TextureRect.new()
+	_bg.texture = TEX
+	_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_bg.stretch_mode = TextureRect.STRETCH_SCALE
+	_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bg.show_behind_parent = true
+	_bg.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	UI.anchor_full(_bg)
+	add_child(_bg)
 	set_process(true)
 
 
@@ -25,13 +37,6 @@ func _process(delta: float) -> void:
 
 func _draw() -> void:
 	var s := size
-	var edge := Color(0.0, 0.004, 0.008, 0.30)
-	for i in 14:
-		var a := 0.35 - i * 0.022
-		draw_rect(Rect2(0, 0, s.x, 6 + i * 9), Color(0.0, 0.004, 0.008, a))
-		draw_rect(Rect2(0, s.y - (6 + i * 9), s.x, 6 + i * 9), Color(0.0, 0.004, 0.008, a))
-		draw_rect(Rect2(0, 0, 6 + i * 9, s.y), Color(0.0, 0.004, 0.008, a * 0.8))
-		draw_rect(Rect2(s.x - (6 + i * 9), 0, 6 + i * 9, s.y), Color(0.0, 0.004, 0.008, a * 0.8))
 	if _damage > 0.0:
 		draw_rect(Rect2(Vector2.ZERO, s), Color(1.0, 0.12, 0.10, 0.16 * _damage))
 	if player and player.alive and player.hull / player.max_hull < 0.3:

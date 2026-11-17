@@ -10,6 +10,8 @@ var low_threshold := 25.0
 var _display := 100.0
 var _text_override := ""
 var _pulse := 0.0
+var _acc := 0.0
+var icon: Texture2D
 
 
 func _ready() -> void:
@@ -26,6 +28,10 @@ func set_values(v: float, m: float, text_override := "") -> void:
 func _process(delta: float) -> void:
 	_display = lerpf(_display, value, clampf(delta * 10.0, 0.0, 1.0))
 	_pulse += delta
+	_acc += delta
+	if _acc < 0.05:
+		return
+	_acc = 0.0
 	queue_redraw()
 
 
@@ -34,8 +40,9 @@ func _draw() -> void:
 	var ratio := clampf(_display / max_value, 0.0, 1.0)
 	var warn := ratio * 100.0 < low_threshold
 	var col := low_color if warn else bar_color
-	var lbl := title
-	draw_string(f, Vector2(0, 12), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.62, 0.76, 0.78, 0.9))
+	if icon:
+		draw_texture_rect(icon, Rect2(0, 1, 11, 11), false)
+	draw_string(f, Vector2(15 if icon else 0, 12), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.62, 0.76, 0.78, 0.9))
 	var txt := _text_override
 	if txt == "":
 		txt = "%d / %d" % [int(round(_display)), int(max_value)]

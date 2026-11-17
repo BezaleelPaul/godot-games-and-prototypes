@@ -38,15 +38,16 @@ var _time := 0.0
 var _alarm_timer := 0.0
 var _thrust := 0.0
 var _prop_angle := 0.0
-var _light: PointLight2D
-var _self_light: PointLight2D
+var _glow: Sprite2D
 var _bubbles: CPUParticles2D
 var _bubble_tex: Texture2D
+var _sprite: Sprite2D
+var quality := 2
 
 
 func _ready() -> void:
 	collision_layer = 2
-	collision_mask = 1
+	collision_mask = 0
 	motion_mode = MOTION_MODE_FLOATING
 	z_index = 10
 	max_hull = GameState.max_hull()
@@ -64,22 +65,28 @@ func _ready() -> void:
 	shape.shape = circle
 	add_child(shape)
 
-	_bubble_tex = _radial_texture(16, 1.0)
-	var light_tex := _radial_texture(128, 1.0)
-	_light = PointLight2D.new()
-	_light.texture = light_tex
-	_light.color = Color(0.62, 0.94, 1.0)
-	_light.energy = 1.25
-	_light.texture_scale = 3.0 * light_mult
-	_light.position = Vector2(24, 0)
-	add_child(_light)
+	_sprite = Sprite2D.new()
+	_sprite.texture = load("res://assets/textures/sub.png")
+	_sprite.hframes = 3
+	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_sprite.scale = Vector2(2.0, 2.0)
+	_sprite.show_behind_parent = true
+	_sprite.material = Fx.unshaded()
+	add_child(_sprite)
 
-	_self_light = PointLight2D.new()
-	_self_light.texture = light_tex
-	_self_light.color = Color(0.45, 0.9, 1.0)
-	_self_light.energy = 0.35
-	_self_light.texture_scale = 1.15
-	add_child(_self_light)
+	_bubble_tex = _radial_texture(16, 1.0)
+	var glow_mat := CanvasItemMaterial.new()
+	glow_mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	glow_mat.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
+	_glow = Sprite2D.new()
+	_glow.texture = load("res://assets/textures/glow.png")
+	_glow.material = glow_mat
+	_glow.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	_glow.position = Vector2(14, 0)
+	_glow.scale = Vector2(5.2, 5.2) * light_mult
+	_glow.modulate = Color(0.45, 0.95, 1.0, 0.24)
+	_glow.show_behind_parent = true
+	add_child(_glow)
 
 	_bubbles = CPUParticles2D.new()
 	_bubbles.texture = _bubble_tex
@@ -92,9 +99,9 @@ func _ready() -> void:
 	_bubbles.gravity = Vector2(0, -14)
 	_bubbles.initial_velocity_min = 18.0
 	_bubbles.initial_velocity_max = 55.0
-	_bubbles.scale_amount_min = 0.25
-	_bubbles.scale_amount_max = 0.8
-	_bubbles.color = Color(0.62, 0.95, 1.0, 0.35)
+	_bubbles.scale_amount_min = 0.15
+	_bubbles.scale_amount_max = 0.5
+	_bubbles.color = Color(0.62, 0.95, 1.0, 0.20)
 	_bubbles.emitting = false
 	_bubbles.z_index = -1
 	add_child(_bubbles)
@@ -131,7 +138,7 @@ func _physics_process(delta: float) -> void:
 		velocity = velocity.move_toward(Vector2.ZERO, FRICTION * delta)
 	# Water resistance.
 	velocity = velocity.limit_length(target_speed * 1.08)
-	move_and_slide()
+	_move_with_walls(delta)
 
 	# Rotate the hull toward the aim direction.
 	if aim_dir.length() > 0.1:
@@ -139,9 +146,14 @@ func _physics_process(delta: float) -> void:
 
 	var spd := velocity.length()
 	_thrust = lerpf(_thrust, 1.0 if spd > 20.0 else 0.0, clampf(delta * 6.0, 0.0, 1.0))
-	_bubbles.emitting = spd > 35.0 or boosting
-	_bubbles.amount = 26 if boosting else 14
+	_bubbles.emitting = quality > 0 and (spd > 55.0 or boosting)
+	_bubbles.amount = 18 if boosting else 8
 	_prop_angle += delta * (5.0 + spd * 0.07)
+	if _sprite:
+		_sprite.position = Vector2(0, sin(_time * 2.0) * 1.2)
+		_sprite.frame = 1 if spd < 22.0 and not boosting else (int(_time * 10.0) % 3)
+		_sprite.modulate = Color(1, 1, 1).lerp(Color(1.0, 0.42, 0.38), damage_flash)
+		modulate.a = (0.55 + 0.45 * absf(sin(_time * 24.0))) if invuln > 0.0 else 1.0
 
 	# Survival systems.
 	var o2_drain := 0.90 + float(world.depth_factor if world else 0.0) * 0.20
@@ -155,7 +167,6 @@ func _physics_process(delta: float) -> void:
 		battery = minf(max_battery, battery + 1.5 * delta)
 	if battery <= 0.0 and lights_on:
 		lights_on = false
-		_light.enabled = false
 		if world:
 			world.notify("POWER DEPLETED — FLOODLIGHTS OFFLINE", UI.RED)
 	if o2 <= 0.0:
@@ -169,14 +180,12 @@ func _physics_process(delta: float) -> void:
 			_alarm_timer = 2.6
 			AudioManager.play_sfx("alarm", -13.0, 1.0, 0.02)
 
-	_light.enabled = lights_on and battery > 0.0
-	if _light.enabled:
+	if _glow:
+		_glow.visible = lights_on and battery > 0.0
 		var flicker := 1.0
 		if battery < 15.0:
-			flicker = 0.65 + 0.35 * absf(sin(_time * 17.0))
-		_light.energy = 1.25 * flicker
-	_self_light.energy = 0.36
-	_self_light.enabled = true
+			flicker = 0.55 + 0.45 * absf(sin(_time * 17.0))
+		_glow.modulate.a = 0.24 * flicker
 
 	# Gameplay inputs.
 	if Input.is_action_just_pressed("fire"):
@@ -187,6 +196,39 @@ func _physics_process(delta: float) -> void:
 		_toggle_lights()
 
 	queue_redraw()
+
+
+func _move_with_walls(delta: float) -> void:
+	var step := velocity * delta
+	if step.length() < 0.01:
+		return
+	var substeps := maxi(1, int(ceil(step.length() / 6.0)))
+	var sub := step / float(substeps)
+	for i in substeps:
+		var nx := global_position + Vector2(sub.x, 0.0)
+		if not _blocked(nx):
+			global_position = nx
+		else:
+			velocity.x = 0.0
+		var ny := global_position + Vector2(0.0, sub.y)
+		if not _blocked(ny):
+			global_position = ny
+		else:
+			velocity.y = 0.0
+
+
+func _blocked(pos: Vector2) -> bool:
+	if world == null or world.gen == null:
+		return false
+	var r := 14.0
+	for off in [
+		Vector2.ZERO, Vector2(r, 0), Vector2(-r, 0), Vector2(0, r), Vector2(0, -r),
+		Vector2(r * 0.7, r * 0.7), Vector2(-r * 0.7, r * 0.7),
+		Vector2(r * 0.7, -r * 0.7), Vector2(-r * 0.7, -r * 0.7)
+	]:
+		if world.gen.is_wall_at(pos + off):
+			return true
+	return false
 
 
 func _update_aim() -> void:
@@ -292,8 +334,8 @@ func _die() -> void:
 		return
 	alive = false
 	_bubbles.emitting = false
-	_light.enabled = false
-	_self_light.enabled = false
+	if _glow:
+		_glow.visible = false
 	AudioManager.play_sfx("death", 0.0)
 	if world:
 		world.on_player_death(global_position)
@@ -317,89 +359,36 @@ func _draw() -> void:
 	if not alive:
 		return
 	var bob := Vector2(0, sin(_time * 2.0) * 1.2)
-	var flash := damage_flash
-	var blink := 1.0
-	if invuln > 0.0:
-		blink = 0.55 + 0.45 * absf(sin(_time * 24.0))
 	# Aim/light cone.
 	if lights_on and battery > 0.0:
 		var cone_len := 230.0 * light_mult
 		var spread := 74.0 * light_mult
 		var cone := PackedVector2Array([
-			bob + Vector2(20, 0),
+			bob + Vector2(22, 0),
 			bob + Vector2(cone_len, -spread),
 			bob + Vector2(cone_len * 1.2, 0),
 			bob + Vector2(cone_len, spread),
 		])
-		draw_colored_polygon(cone, Color(0.5, 0.95, 1.0, 0.045))
+		draw_colored_polygon(cone, Color(0.5, 0.95, 1.0, 0.075))
 		var inner := PackedVector2Array([
-			bob + Vector2(22, 0),
+			bob + Vector2(24, 0),
 			bob + Vector2(cone_len * 0.7, -spread * 0.5),
 			bob + Vector2(cone_len * 0.9, 0),
 			bob + Vector2(cone_len * 0.7, spread * 0.5),
 		])
-		draw_colored_polygon(inner, Color(0.65, 1.0, 1.0, 0.035))
-	# Thruster flame.
-	var thrust_len := 8.0 + _thrust * 12.0 + (12.0 if boosting else 0.0)
-	if _thrust > 0.05 or boosting:
-		var flame := Color(0.35, 0.95, 1.0, 0.55 if boosting else 0.35)
+		draw_colored_polygon(inner, Color(0.65, 1.0, 1.0, 0.055))
+		draw_circle(bob + Vector2(30, 0), 10.0, Color(0.7, 1.0, 1.0, 0.10))
+	# Boost exhaust.
+	if boosting:
+		var thrust_len := 22.0 + sin(_time * 24.0) * 5.0
 		var f := PackedVector2Array([
-			bob + Vector2(-26, -5), bob + Vector2(-26 - thrust_len, -1), bob + Vector2(-26 - thrust_len * 0.7, 0),
-			bob + Vector2(-26 - thrust_len, 1), bob + Vector2(-26, 5),
+			bob + Vector2(-22, -5), bob + Vector2(-22 - thrust_len, 0), bob + Vector2(-22, 5),
 		])
-		draw_colored_polygon(f, flame)
-		draw_circle(bob + Vector2(-30, 0), 7.0 + _thrust * 4.0, Color(0.5, 1.0, 1.0, 0.10))
-	# Fins.
-	var fin_col := Color(0.07, 0.30, 0.36).lerp(Color.WHITE, flash * 0.7)
-	draw_colored_polygon(PackedVector2Array([
-		bob + Vector2(-8, -11), bob + Vector2(-20, -22), bob + Vector2(-23, -10)
-	]), fin_col)
-	draw_colored_polygon(PackedVector2Array([
-		bob + Vector2(-8, 11), bob + Vector2(-20, 22), bob + Vector2(-23, 10)
-	]), fin_col)
-	# Hull.
-	var hull_main := Color(0.16, 0.52, 0.58).lerp(Color(1.0, 0.75, 0.6), flash)
-	var hull_dark := Color(0.06, 0.24, 0.30).lerp(Color(1.0, 0.45, 0.35), flash)
-	var body := PackedVector2Array([
-		bob + Vector2(30, 0), bob + Vector2(20, -9), bob + Vector2(-8, -13), bob + Vector2(-24, -10),
-		bob + Vector2(-28, -4), bob + Vector2(-28, 5), bob + Vector2(-24, 10), bob + Vector2(-8, 13),
-		bob + Vector2(20, 9),
-	])
-	draw_colored_polygon(body, hull_main)
-	draw_polyline(PackedVector2Array([
-		bob + Vector2(30, 0), bob + Vector2(20, -9), bob + Vector2(-8, -13), bob + Vector2(-24, -10),
-		bob + Vector2(-28, -4), bob + Vector2(-28, 5), bob + Vector2(-24, 10), bob + Vector2(-8, 13),
-		bob + Vector2(20, 9), bob + Vector2(30, 0),
-	]), hull_dark, 2.0, true)
-	# Top highlight.
-	draw_polyline(PackedVector2Array([bob + Vector2(20, -7), bob + Vector2(-6, -10), bob + Vector2(-21, -8)]), Color(0.65, 0.98, 1.0, 0.35), 1.5, true)
-	# Panel lines.
-	draw_line(bob + Vector2(-16, -8), bob + Vector2(-16, 8), Color(0.03, 0.16, 0.2, 0.6), 1.0)
-	draw_line(bob + Vector2(-2, -11), bob + Vector2(-2, 11), Color(0.03, 0.16, 0.2, 0.45), 1.0)
-	# Cockpit.
-	draw_circle(bob + Vector2(10, 0), 9.0, Color(0.02, 0.10, 0.12))
-	draw_circle(bob + Vector2(10, 0), 7.0, Color(1.0, 0.78, 0.38, 0.9))
-	draw_circle(bob + Vector2(11, -2), 3.0, Color(1.0, 1.0, 0.85))
-	draw_circle(bob + Vector2(10, 0), 14.0, Color(1.0, 0.7, 0.25, 0.06))
-	# Lamp housing.
-	draw_rect(Rect2(bob + Vector2(23, -5), Vector2(6, 10)), Color(0.04, 0.2, 0.24))
-	if lights_on and battery > 0.0:
-		draw_circle(bob + Vector2(29, 0), 4.5, Color(0.8, 1.0, 1.0, 0.9))
-		draw_circle(bob + Vector2(29, 0), 12.0, Color(0.6, 1.0, 1.0, 0.10))
-	# Propeller.
-	draw_circle(bob + Vector2(-29, 0), 5.0, Color(0.05, 0.2, 0.24))
-	for i in 4:
-		var ang := _prop_angle + i * TAU / 4.0
-		draw_line(bob + Vector2(-29, 0), bob + Vector2(-29 + cos(ang) * 8.0, sin(ang) * 8.0), Color(0.5, 0.8, 0.84, 0.7), 1.5)
-	# Blinking beacon.
-	var blink_on := fmod(_time, 1.6) < 0.14
-	if blink_on:
-		draw_circle(bob + Vector2(-14, -9), 2.2, Color(1.0, 0.35, 0.3, 0.9))
-		draw_circle(bob + Vector2(-14, -9), 6.0, Color(1.0, 0.3, 0.25, 0.10))
+		draw_colored_polygon(f, Color(0.45, 1.0, 1.0, 0.45))
+		draw_circle(bob + Vector2(-26, 0), 8.0, Color(0.5, 1.0, 1.0, 0.14))
 	# Boost aura.
 	if boosting:
-		draw_arc(bob, 24.0 + sin(_time * 20.0) * 2.0, 0, TAU, 24, Color(0.5, 1.0, 1.0, 0.20), 2.0, true)
+		draw_arc(bob, 27.0 + sin(_time * 20.0) * 2.0, 0, TAU, 20, Color(0.5, 1.0, 1.0, 0.20), 2.0, true)
 	# Invulnerability shimmer.
 	if invuln > 0.0:
-		draw_arc(bob, 22.0, 0, TAU, 24, Color(1.0, 1.0, 1.0, 0.25 * blink), 1.0, true)
-	modulate.a = blink
+		draw_arc(bob, 24.0, 0, TAU, 20, Color(1.0, 1.0, 1.0, 0.22), 1.0, true)

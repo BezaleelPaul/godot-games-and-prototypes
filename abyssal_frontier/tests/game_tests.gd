@@ -90,6 +90,7 @@ func _test_world() -> void:
 	await get_tree().create_timer(0.45).timeout
 	Input.action_release("move_right")
 	check(world.player.global_position.x > move_start.x + 8.0, "movement input drives the submersible")
+	check(not world.gen.is_wall_at(world.player.global_position), "player movement resolves against walls")
 
 	# Weapon input.
 	var shots_before := int(GameState.run["stats"].get("shots", 0))

@@ -5,18 +5,11 @@ extends Node2D
 var world = null
 var active := false
 var _time := 0.0
-var _light: PointLight2D
 
 
 func _ready() -> void:
 	z_index = 3
 	scale = Vector2.ZERO
-	_light = PointLight2D.new()
-	_light.texture = Fx.soft_texture()
-	_light.color = Color(0.55, 0.85, 1.0)
-	_light.energy = 0.0
-	_light.texture_scale = 2.4
-	add_child(_light)
 	var tw := create_tween()
 	tw.tween_property(self, "scale", Vector2.ONE, 1.6).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
@@ -26,8 +19,6 @@ func activate() -> void:
 		return
 	active = true
 	AudioManager.play_sfx("upgrade", 0.0, 0.8)
-	var tw := create_tween()
-	tw.tween_property(_light, "energy", 2.2, 1.0)
 
 
 func _process(delta: float) -> void:

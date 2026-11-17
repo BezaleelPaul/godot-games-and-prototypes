@@ -20,6 +20,8 @@ func _ready() -> void:
 	AudioManager.stop_ambience(0.8)
 	_build()
 	_animate()
+	if OS.is_debug_build() and "--autostart" in OS.get_cmdline_user_args():
+		_launch_new.call_deferred()
 
 
 func _build() -> void:
@@ -112,7 +114,7 @@ func _build() -> void:
 	_signal_label = UI.label("● SIGNAL SOURCE // 5,000 M", 14, UI.RED, UI.BODY_BOLD)
 	_signal_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	stack.add_child(_signal_label)
-	var version := UI.label("NEREID CLASS SUBMERSIBLE\nBUILD 1.0.0 // GODOT 4.7", 13, Color(0.35, 0.50, 0.53), UI.BODY_FONT)
+	var version := UI.label("NEREID CLASS SUBMERSIBLE\nBUILD 1.1.0 // GODOT 4.7", 13, Color(0.35, 0.50, 0.53), UI.BODY_FONT)
 	version.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	version.add_theme_constant_override("line_spacing", 2)
 	stack.add_child(version)

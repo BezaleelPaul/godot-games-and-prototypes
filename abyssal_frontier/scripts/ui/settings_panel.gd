@@ -6,6 +6,7 @@ signal closed()
 var _sliders: Dictionary = {}
 var _value_labels: Dictionary = {}
 var _checks: Dictionary = {}
+var _quality_button: Button
 
 
 func _ready() -> void:
@@ -40,6 +41,8 @@ func _ready() -> void:
 	_add_check(v, "fullscreen", "FULLSCREEN")
 	_add_check(v, "shake", "SCREEN SHAKE")
 	_add_check(v, "damage_numbers", "DAMAGE NUMBERS")
+	_add_check(v, "show_fps", "SHOW FPS")
+	_add_quality(v)
 	v.add_child(UI.spacer(10))
 
 	var footer := UI.hbox(10)
@@ -110,6 +113,37 @@ func _update_slider_label(key: String) -> void:
 	_value_labels[key].text = "%d%%" % int(slider.value * 100.0)
 
 
+func _add_quality(parent: VBoxContainer) -> void:
+	var h := UI.hbox(14)
+	var l := UI.label("GRAPHICS QUALITY", 17, Color(0.72, 0.87, 0.88), UI.BODY_BOLD)
+	l.custom_minimum_size = Vector2(190, 24)
+	h.add_child(l)
+	_quality_button = UI.small_button("HIGH", UI.CYAN, 150)
+	_quality_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_quality_button.pressed.connect(func():
+		var q := (int(GameState.settings.get("quality", 2)) + 1) % 3
+		GameState.settings["quality"] = q
+		_update_quality_text()
+		GameState.save_settings()
+		AudioManager.play_sfx("click", -6.0)
+	)
+	h.add_child(_quality_button)
+	var note := UI.label("", 13, Color(0.48, 0.64, 0.66), UI.BODY_FONT)
+	note.text = "Higher = more ambience"
+	note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	h.add_child(note)
+	parent.add_child(h)
+	_update_quality_text()
+
+
+func _update_quality_text() -> void:
+	if _quality_button == null:
+		return
+	var labels := ["LOW", "MEDIUM", "HIGH"]
+	_quality_button.text = labels[clampi(int(GameState.settings.get("quality", 2)), 0, 2)]
+
+
 func _add_check(parent: VBoxContainer, key: String, text: String) -> void:
 	var cb := CheckButton.new()
 	cb.text = text
@@ -133,3 +167,4 @@ func _refresh() -> void:
 		_update_slider_label(key)
 	for key in _checks:
 		_checks[key].set_pressed_no_signal(bool(GameState.settings.get(key, false)))
+	_update_quality_text()

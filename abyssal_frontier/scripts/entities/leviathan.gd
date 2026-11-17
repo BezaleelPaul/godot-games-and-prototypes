@@ -2,6 +2,8 @@ class_name Leviathan
 extends CharacterBody2D
 ## Final boss: a multi-phase abyssal leviathan guarding the Core.
 
+const TEX_BOSS := preload("res://assets/textures/leviathan.png")
+
 var world = null
 var player: Player = null
 var max_health := 900.0
@@ -22,6 +24,7 @@ var _volley := 0
 var _volley_timer := 0.0
 var _summoned := false
 var _roared := false
+var _sprite: Sprite2D
 
 
 func _ready() -> void:
@@ -37,12 +40,24 @@ func _ready() -> void:
 	circle.radius = 48.0
 	shape.shape = circle
 	add_child(shape)
-	var glow := PointLight2D.new()
-	glow.texture = Fx.soft_texture()
-	glow.color = Color(1.0, 0.25, 0.32)
-	glow.energy = 1.35
-	glow.texture_scale = 6.0
-	add_child(glow)
+	_sprite = Sprite2D.new()
+	_sprite.texture = TEX_BOSS
+	_sprite.hframes = 2
+	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_sprite.scale = Vector2(2.0, 2.0)
+	_sprite.show_behind_parent = true
+	_sprite.material = Fx.unshaded()
+	add_child(_sprite)
+	var aura := Sprite2D.new()
+	aura.texture = Fx.soft_texture()
+	var aura_mat := CanvasItemMaterial.new()
+	aura_mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	aura_mat.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
+	aura.material = aura_mat
+	aura.modulate = Color(1.0, 0.22, 0.30, 0.16)
+	aura.scale = Vector2(8.0, 6.0)
+	aura.show_behind_parent = true
+	add_child(aura)
 	set_physics_process(false)
 	scale = Vector2(0.4, 0.4)
 	var tw := create_tween()
@@ -75,8 +90,15 @@ func _physics_process(delta: float) -> void:
 	_touch_cd = maxf(0.0, _touch_cd - delta)
 	if player == null and world:
 		player = world.player
-	if world and world.sonar_time > 0.0:
-		pass
+	if _sprite:
+		_sprite.position = Vector2(0, sin(_time * 1.4) * 4.0)
+		_sprite.frame = int(_time * 1.4) % 2
+		var tint := Color(1, 1, 1).lerp(Color(1.0, 0.5, 0.5), _flash)
+		if state == "telegraph_charge":
+			tint = tint.lerp(Color(1.0, 0.35, 0.35), 0.45 + 0.25 * sin(_time * 22.0))
+		if weak:
+			tint = tint.lerp(Color(1.0, 0.8, 0.5), 0.2 + 0.15 * sin(_time * 12.0))
+		_sprite.modulate = tint
 	queue_redraw()
 	if player == null or not player.alive:
 		velocity = velocity.move_toward(Vector2.ZERO, 300.0 * delta)
@@ -288,81 +310,29 @@ func _die() -> void:
 
 
 func _draw() -> void:
-	var flash := _flash
-	var body_col := Color(0.22, 0.13, 0.24).lerp(Color(1.0, 0.75, 0.7), flash)
-	var edge := Color(0.04, 0.015, 0.06)
 	var glow_col := Color(1.0, 0.22, 0.30, 0.05 + 0.04 * (0.5 + 0.5 * sin(_time * 2.0)))
 	draw_circle(Vector2(10, 0), 150.0, glow_col)
 	draw_circle(Vector2(-50, 0), 210.0, Color(1.0, 0.15, 0.25, 0.025))
-	if state == "telegraph_charge":
-		body_col = body_col.lerp(Color(0.65, 0.12, 0.12), 0.5 + 0.3 * sin(_time * 20.0))
 	# Target line telegraph.
 	if state == "telegraph_charge":
 		var a := Color(1.0, 0.2, 0.22, 0.35 + 0.2 * sin(_time * 18.0))
 		draw_line(Vector2(30, 0), Vector2(620, 0), a, 3.0)
 		draw_colored_polygon(PackedVector2Array([Vector2(30, -26), Vector2(640, 0), Vector2(30, 26)]), Color(1.0, 0.15, 0.15, 0.05))
-	# Body: segmented serpent curling behind the head.
-	for i in range(12, 0, -1):
-		var t := i / 12.0
-		var sway := sin(_time * 2.0 - t * 4.0) * (16.0 + t * 26.0)
-		var p := Vector2(-44.0 - t * 178.0, sway)
-		var r := 44.0 * (1.0 - t * 0.55)
-		draw_circle(p, r + 5.0, Color(0.02, 0.02, 0.04, 0.7))
-		draw_circle(p, r, body_col.darkened(0.08 + t * 0.10))
-		draw_arc(p, r + 1.0, PI * 0.55, PI * 1.45, 18, Color(0.55, 0.3, 0.5, 0.45), 2.0, true)
-		draw_arc(p, r * 0.7, -PI * 0.4, PI * 0.35, 14, Color(1.0, 0.35, 0.4, 0.10), 4.0, true)
-		# Dorsal spines.
-		draw_line(p + Vector2(0, -r * 0.75), p + Vector2(-8, -r - 16.0), Color(0.55, 0.3, 0.45, 0.8), 2.5)
-		draw_line(p + Vector2(0, r * 0.72), p + Vector2(-8, r + 12.0), Color(0.45, 0.25, 0.4, 0.6), 2.0)
-		if i % 2 == 0:
-			draw_circle(p + Vector2(r * 0.4, -r * 0.3), 3.0, Color(1.0, 0.4, 0.45, 0.75))
-			draw_circle(p + Vector2(r * 0.4, -r * 0.3), 8.0, Color(1.0, 0.3, 0.35, 0.06))
-	# Tail tip glow.
-	draw_circle(Vector2(-214, sin(_time * 2.0 - 4.0) * 42.0), 28.0, Color(1.0, 0.25, 0.3, 0.05))
-	# Fins.
-	draw_colored_polygon(PackedVector2Array([
-		Vector2(-10, -40), Vector2(-60, -80), Vector2(-84, -30), Vector2(-36, -20)
-	]), Color(0.12, 0.12, 0.2, 0.8))
-	draw_colored_polygon(PackedVector2Array([
-		Vector2(-10, 40), Vector2(-60, 80), Vector2(-84, 30), Vector2(-36, 20)
-	]), Color(0.12, 0.12, 0.2, 0.8))
-	# Head.
-	var head := PackedVector2Array([
-		Vector2(62, 0), Vector2(38, -32), Vector2(-6, -48), Vector2(-44, -30),
-		Vector2(-52, 0), Vector2(-44, 30), Vector2(-6, 48), Vector2(38, 32)
-	])
-	draw_colored_polygon(head, body_col)
-	draw_polyline(head, edge, 4.0, true)
-	draw_polyline(PackedVector2Array([
-		Vector2(38, -32), Vector2(0, -44), Vector2(-30, -34), Vector2(-48, -12)
-	]), Color(1.0, 0.42, 0.45, 0.28), 2.0, true)
-	# Jaw.
-	draw_line(Vector2(62, 0), Vector2(26, -26), edge, 3.0)
-	draw_line(Vector2(62, 0), Vector2(26, 26), edge, 3.0)
-	for i in 6:
-		var tx := 58.0 - i * 5.0
-		draw_line(Vector2(tx, -4.0 - i * 3.0), Vector2(tx - 4, 0), Color(0.92, 0.9, 0.75, 0.9), 1.8)
-		draw_line(Vector2(tx, 4.0 + i * 3.0), Vector2(tx - 4, 0), Color(0.92, 0.9, 0.75, 0.9), 1.8)
-	# Eyes.
-	for s in [-1, 1]:
-		draw_circle(Vector2(22, 21 * s), 13.0, Color(1.0, 0.2, 0.15, 0.10))
-		draw_circle(Vector2(20, 20 * s), 8.0, Color(1.0, 0.25, 0.15, 0.6))
-		draw_circle(Vector2(20, 20 * s), 4.5, Color(1.0, 0.65, 0.25, 0.98))
-		draw_circle(Vector2(21, 20 * s), 2.0, Color(0.05, 0.02, 0.02))
-		draw_arc(Vector2(20, 20 * s), 9.0, 0, TAU, 20, Color(1.0, 0.4, 0.35, 0.5), 1.5, true)
-	# Bioluminescent scars.
-	for i in 4:
-		var x := -30.0 + i * 14.0
-		draw_line(Vector2(x, -34 + i * 3.0), Vector2(x + 8, -20 + i * 3.0), Color(1.0, 0.35, 0.3, 0.4), 2.0)
+	# Eyes and maw glow.
+	draw_circle(Vector2(112, -12), 15.0, Color(1.0, 0.18, 0.20, 0.12))
+	draw_circle(Vector2(112, 12), 15.0, Color(1.0, 0.18, 0.20, 0.12))
+	draw_circle(Vector2(112, -12), 5.0, Color(1.0, 0.45, 0.22, 0.95))
+	draw_circle(Vector2(112, 12), 5.0, Color(1.0, 0.45, 0.22, 0.95))
+	draw_line(Vector2(70, -20), Vector2(70, 20), Color(1.0, 0.2, 0.25, 0.30), 2.0)
 	# Weak point.
 	if weak:
 		var pulse := 0.5 + 0.5 * sin(_time * 12.0)
-		draw_circle(Vector2(-60, 0), 34.0 + pulse * 8.0, Color(1.0, 0.6, 0.2, 0.12))
-		draw_circle(Vector2(-60, 0), 16.0, Color(1.0, 0.75, 0.35, 0.6))
-		draw_circle(Vector2(-60, 0), 7.0, Color(1, 1, 0.85, 0.9))
-		draw_arc(Vector2(-60, 0), 40.0, 0, TAU, 32, Color(1.0, 0.65, 0.3, 0.4), 2.0, true)
+		draw_circle(Vector2(8, 0), 34.0 + pulse * 8.0, Color(1.0, 0.6, 0.2, 0.12))
+		draw_circle(Vector2(8, 0), 16.0, Color(1.0, 0.75, 0.35, 0.6))
+		draw_circle(Vector2(8, 0), 7.0, Color(1, 1, 0.85, 0.9))
+		draw_arc(Vector2(8, 0), 40.0, 0, TAU, 24, Color(1.0, 0.65, 0.3, 0.4), 2.0, true)
 	# Stun stars.
 	if state == "stun":
 		for i in 3:
 			var ang := _time * 5.0 + i * TAU / 3.0
-			draw_circle(Vector2(0, -60) + Vector2(cos(ang) * 30.0, sin(ang) * 8.0), 2.5, Color(1, 0.9, 0.5, 0.7))
+			draw_circle(Vector2(0, -74) + Vector2(cos(ang) * 30.0, sin(ang) * 8.0), 2.5, Color(1, 0.9, 0.5, 0.7))

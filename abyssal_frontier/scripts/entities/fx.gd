@@ -4,6 +4,15 @@ extends RefCounted
 
 static var _soft: Texture2D
 static var _spark: Texture2D
+static var _unshaded: CanvasItemMaterial
+static var effect_scale := 1.0
+
+
+static func unshaded() -> CanvasItemMaterial:
+	if _unshaded == null:
+		_unshaded = CanvasItemMaterial.new()
+		_unshaded.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
+	return _unshaded
 
 
 static func soft_texture() -> Texture2D:
@@ -35,7 +44,7 @@ static func burst(parent: Node, pos: Vector2, color: Color, count := 12, speed :
 	var p := CPUParticles2D.new()
 	p.texture = spark_texture()
 	p.position = pos
-	p.amount = count
+	p.amount = maxi(1, int(count * effect_scale))
 	p.lifetime = lifetime
 	p.one_shot = true
 	p.explosiveness = 0.95

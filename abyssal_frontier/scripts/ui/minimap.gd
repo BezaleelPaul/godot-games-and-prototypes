@@ -5,11 +5,14 @@ extends Control
 var world = null
 var _time := 0.0
 var _acc := 0.0
+var _map_version := -1
+var _map_tex: ImageTexture
 
 
 func _ready() -> void:
 	custom_minimum_size = Vector2(196, 152)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	set_process(true)
 
 
@@ -30,18 +33,11 @@ func _draw() -> void:
 	var avail := Vector2(size.x - pad * 2.0, size.y - pad * 2.0)
 	var sc := minf(avail.x / float(gen.width), avail.y / float(gen.height))
 	var origin := (size - Vector2(gen.width, gen.height) * sc) * 0.5
-	var explored: PackedByteArray = world.explored
 	var accent: Color = world.info.get("accent", UI.CYAN)
-
-	for y in gen.height:
-		for x in gen.width:
-			var i := y * gen.width + x
-			if i >= explored.size() or explored[i] == 0:
-				continue
-			var c := Color(0.055, 0.20, 0.23, 0.85)
-			if gen.cells[i] == LevelGenerator.WALL:
-				c = Color(0.16, 0.42, 0.44, 0.5)
-			draw_rect(Rect2(origin + Vector2(x, y) * sc, Vector2(sc + 0.4, sc + 0.4)), c)
+	if world.explored_version != _map_version:
+		_build_map_texture(world)
+	if _map_tex:
+		draw_texture_rect(_map_tex, Rect2(origin, Vector2(gen.width, gen.height) * sc), false)
 
 	# Gate.
 	if world.gate and not world.is_boss_sector():
@@ -83,6 +79,26 @@ func _draw() -> void:
 		var sy := 1.0 if c.y == 0 else -1.0
 		draw_line(c, c + Vector2(arm * sx, 0), Color(accent.r, accent.g, accent.b, 0.6), 1.5)
 		draw_line(c, c + Vector2(0, arm * sy), Color(accent.r, accent.g, accent.b, 0.6), 1.5)
+
+
+func _build_map_texture(world_ref) -> void:
+	var gen: LevelGenerator = world_ref.gen
+	if gen == null:
+		return
+	var img := Image.create(gen.width, gen.height, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var explored: PackedByteArray = world_ref.explored
+	for y in gen.height:
+		for x in gen.width:
+			var i := y * gen.width + x
+			if i >= explored.size() or explored[i] == 0:
+				continue
+			if gen.cells[i] == LevelGenerator.WALL:
+				img.set_pixel(x, y, Color(0.20, 0.50, 0.52, 0.75))
+			else:
+				img.set_pixel(x, y, Color(0.07, 0.27, 0.30, 0.92))
+	_map_tex = ImageTexture.create_from_image(img)
+	_map_version = world_ref.explored_version
 
 
 func _diamond(p: Vector2, r: float, c: Color) -> void:

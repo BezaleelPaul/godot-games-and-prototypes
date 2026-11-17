@@ -1,5 +1,7 @@
 class_name HUD
 extends CanvasLayer
+
+const ICONS := preload("res://assets/textures/icons.png")
 ## In-dive interface: survival bars, objective, depth, cargo, sonar map and prompts.
 
 var world = null
@@ -14,6 +16,7 @@ var depth_gauge: DepthGauge
 var depth_big: Label
 var sector_code: Label
 var sector_name: Label
+var objective_panel: PanelContainer
 var objective_label: Label
 var progress_label: Label
 var cargo_panel: PanelContainer
@@ -40,6 +43,8 @@ var _intro_tween: Tween
 var _hint_tween: Tween
 var _last_depth := -1
 var _toast_count := 0
+var _fps_label: Label
+var _fps_acc := 0.0
 var _boss_ratio := 1.0
 
 
@@ -82,20 +87,32 @@ func _build() -> void:
 	root.add_child(stats_panel)
 	var sv := UI.vbox(4)
 	stats_panel.add_child(sv)
+	var sh := UI.hbox(6)
 	var st := UI.label("NEREID // SYSTEMS", 11, Color(0.55, 0.82, 0.84), UI.BODY_BOLD)
-	sv.add_child(st)
+	sh.add_child(st)
+	var sf := Control.new()
+	sf.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sh.add_child(sf)
+	_fps_label = UI.label("60 FPS", 11, Color(0.45, 0.72, 0.74), UI.BODY_BOLD)
+	_fps_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_fps_label.visible = bool(GameState.settings.get("show_fps", false))
+	sh.add_child(_fps_label)
+	sv.add_child(sh)
 	bar_hull = StatBar.new()
 	bar_hull.title = "HULL INTEGRITY"
 	bar_hull.bar_color = UI.CYAN
+	bar_hull.icon = _icon(0)
 	sv.add_child(bar_hull)
 	bar_o2 = StatBar.new()
 	bar_o2.title = "OXYGEN"
 	bar_o2.bar_color = UI.GREEN
+	bar_o2.icon = _icon(1)
 	bar_o2.low_threshold = 22.0
 	sv.add_child(bar_o2)
 	bar_power = StatBar.new()
 	bar_power.title = "REACTOR POWER"
 	bar_power.bar_color = UI.AMBER
+	bar_power.icon = _icon(2)
 	bar_power.low_threshold = 15.0
 	sv.add_child(bar_power)
 
@@ -104,6 +121,7 @@ func _build() -> void:
 	obj_panel.custom_minimum_size = Vector2(446, 0)
 	root.add_child(obj_panel)
 	obj_panel.name = "ObjectivePanel"
+	objective_panel = obj_panel
 	var ov := UI.vbox(2)
 	obj_panel.add_child(ov)
 	ov.add_child(UI.label("PRIMARY OBJECTIVE", 11, UI.AMBER, UI.BODY_BOLD))
@@ -171,9 +189,12 @@ func _build() -> void:
 	cv.add_child(UI.label("CARGO SALVAGE", 11, Color(0.55, 0.8, 0.82), UI.BODY_BOLD))
 	for kind in ["ferrite", "crystal", "bio"]:
 		var row := UI.hbox(8)
-		var sw := ColorRect.new()
-		sw.color = GameState.RESOURCE_COLORS[kind]
-		sw.custom_minimum_size = Vector2(7, 7)
+		var sw := TextureRect.new()
+		sw.texture = _icon({"ferrite": 3, "crystal": 4, "bio": 5}[kind])
+		sw.custom_minimum_size = Vector2(13, 13)
+		sw.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		sw.stretch_mode = TextureRect.STRETCH_SCALE
+		sw.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		row.add_child(sw)
 		var name_label := UI.label(GameState.RESOURCE_NAMES[kind], 14, Color(0.68, 0.82, 0.83), UI.BODY_MEDIUM)
@@ -288,6 +309,13 @@ func _build_intro() -> void:
 	v.add_child(intro_brief)
 
 
+func _icon(index: int) -> AtlasTexture:
+	var t := AtlasTexture.new()
+	t.atlas = ICONS
+	t.region = Rect2(index * 12, 0, 12, 12)
+	return t
+
+
 func _hud_panel(accent: Color) -> PanelContainer:
 	var p := PanelContainer.new()
 	var sb := UI.stylebox(Color(0.008, 0.032, 0.042, 0.74), Color(accent.r, accent.g, accent.b, 0.30), 1, 4)
@@ -340,8 +368,6 @@ func _process(delta: float) -> void:
 	cd_sonar.set_state(1.0 - clampf(player.sonar_cooldown / 8.0, 0.0, 1.0),
 		"READY" if player.sonar_cooldown <= 0.0 else "%.1fs" % player.sonar_cooldown,
 		UI.VIOLET if player.sonar_cooldown <= 0.0 else UI.MUTED)
-	cd_torpedo.queue_redraw()
-	cd_sonar.queue_redraw()
 
 	var d := int(world.current_depth)
 	if d != _last_depth:
@@ -353,6 +379,12 @@ func _process(delta: float) -> void:
 		var txt := str(GameState.resource_count(kind))
 		if cargo_labels[kind].text != txt:
 			cargo_labels[kind].text = txt
+	_fps_acc += delta
+	if _fps_acc >= 0.4:
+		_fps_acc = 0.0
+		_fps_label.visible = bool(GameState.settings.get("show_fps", true))
+		if _fps_label.visible:
+			_fps_label.text = "%d FPS" % int(Engine.get_frames_per_second())
 	time_label.text = GameState.format_time(float(GameState.run.get("stats", {}).get("time", 0.0)))
 	var kills := int(GameState.run.get("stats", {}).get("kills", 0))
 	kill_label.text = "KILLS %d" % kills
@@ -432,6 +464,10 @@ func pulse_cargo() -> void:
 	var tw := create_tween()
 	cargo_panel.scale = Vector2(1.02, 1.02)
 	tw.tween_property(cargo_panel, "scale", Vector2.ONE, 0.18)
+
+
+func set_boss_mode(on: bool) -> void:
+	objective_panel.visible = not on
 
 
 func show_boss() -> void:

@@ -5,6 +5,8 @@ var title := "TORPEDO"
 var ratio := 1.0
 var bar_color := UI.CYAN
 var subtitle := "READY"
+var _last_ratio := -1.0
+var _last_sub := ""
 
 
 func _ready() -> void:
@@ -13,9 +15,16 @@ func _ready() -> void:
 
 
 func set_state(r: float, sub: String, col: Color) -> void:
-	ratio = clampf(r, 0.0, 1.0)
+	var nr := clampf(r, 0.0, 1.0)
+	if absf(nr - _last_ratio) < 0.04 and sub == _last_sub:
+		bar_color = col
+		return
+	_last_ratio = nr
+	_last_sub = sub
+	ratio = nr
 	subtitle = sub
 	bar_color = col
+	queue_redraw()
 
 
 func _draw() -> void:

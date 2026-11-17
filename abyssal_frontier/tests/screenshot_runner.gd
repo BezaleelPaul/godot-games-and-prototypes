@@ -9,6 +9,7 @@ var _world: Node = null
 
 func _ready() -> void:
 	GameState.use_test_profile()
+	GameState.settings["show_fps"] = false
 	Engine.max_fps = 60
 	await get_tree().process_frame
 	var mode := "menu"
@@ -92,7 +93,6 @@ func _game(sector: int, combat := false) -> void:
 		for i in 3:
 			_world.spawn_enemy(["angler", "jelly", "eel"][i % 3], p.global_position + Vector2(220 + i * 90, -120 + i * 110))
 		_world.spawn_pickup("crystal", 1, p.global_position + Vector2(80, 40))
-		_world.spawn_torpedo(p.global_position + Vector2(40, 0), Vector2.RIGHT)
 		await get_tree().create_timer(0.6).timeout
 	await _shot("10_game_%d.png" % sector)
 	# Reveal the route for a map shot.

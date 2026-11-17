@@ -8,7 +8,7 @@ var info: Dictionary = {}
 var sector_index := 0
 var is_boss := false
 var gen: LevelGenerator
-var renderer: CaveRenderer
+var cave_layer: Node2D
 var player: Player
 var camera: Camera2D
 var hud: HUD
@@ -33,6 +33,7 @@ var sonar_time := 0.0
 var elapsed := 0.0
 var trauma := 0.0
 var explored := PackedByteArray()
+var explored_version := 0
 var explored_timer := 0.0
 var autosave_timer := 0.0
 var depth_timer := 0.0
@@ -49,12 +50,15 @@ var _tutorial_steps: Array = []
 var _rng := RandomNumberGenerator.new()
 var _snow: MarineSnow
 var _boss_started := false
+var _fps_log := false
+var _fps_log_timer := 0.0
 
 
 func _ready() -> void:
 	randomize()
 	_rng.randomize()
 	GameState.ensure_run()
+	_fps_log = OS.is_debug_build() and "--fpslog" in OS.get_cmdline_user_args()
 	sector_index = GameState.sector_index()
 	info = GameState.sector_data(sector_index)
 	is_boss = sector_index == GameState.SECTORS.size() - 1
@@ -65,7 +69,7 @@ func _ready() -> void:
 	explored.fill(0)
 
 	_setup_background()
-	_build_renderer()
+	_build_cave()
 	_build_collision()
 	_spawn_player()
 	_build_camera()
@@ -78,6 +82,11 @@ func _ready() -> void:
 	GameState.record_depth(current_depth)
 	_reveal_around(player.global_position, 8.0)
 
+	GameState.settings_changed.connect(_apply_quality)
+	_apply_quality()
+	_apply_debug_hide()
+	if OS.is_debug_build() and "--countnodes" in OS.get_cmdline_user_args():
+		_count_nodes()
 	AudioManager.play_music("dive", 1.2)
 	AudioManager.play_ambience(1.5)
 	Input.set_mouse_mode(Input.MOUSE_MODE_HIDDEN)
@@ -108,21 +117,22 @@ func _setup_background() -> void:
 	RenderingServer.set_default_clear_color(clears[clampi(sector_index, 0, 4)])
 	var cm := CanvasModulate.new()
 	var mods := [
-		Color(0.62, 0.72, 0.74),
-		Color(0.42, 0.54, 0.62),
-		Color(0.55, 0.42, 0.44),
-		Color(0.34, 0.32, 0.48),
-		Color(0.63, 0.38, 0.44),
+		Color(0.92, 0.95, 0.95),
+		Color(0.74, 0.82, 0.86),
+		Color(0.84, 0.65, 0.65),
+		Color(0.62, 0.60, 0.80),
+		Color(0.92, 0.58, 0.66),
 	]
 	cm.color = mods[clampi(sector_index, 0, 4)]
 	add_child(cm)
 
 
-func _build_renderer() -> void:
-	renderer = CaveRenderer.new()
-	renderer.z_index = -10
-	renderer.setup(gen, info)
-	add_child(renderer)
+func _build_cave() -> void:
+	var baked := CaveBaker.new().bake(gen, info)
+	if baked == null:
+		return
+	cave_layer = baked
+	add_child(cave_layer)
 
 
 func _build_collision() -> void:
@@ -131,22 +141,41 @@ func _build_collision() -> void:
 	body.collision_layer = 1
 	body.collision_mask = 0
 	add_child(body)
+	# Greedy rectangle merging: far fewer collision shapes than one per row run.
+	var used := PackedByteArray()
+	used.resize(gen.width * gen.height)
+	used.fill(0)
 	for y in gen.height:
-		var x := 0
-		while x < gen.width:
-			if gen.is_floor(x, y):
-				x += 1
+		for x in gen.width:
+			var idx := y * gen.width + x
+			if used[idx] == 1 or gen.is_floor(x, y):
 				continue
-			var start := x
-			while x < gen.width and not gen.is_floor(x, y):
-				x += 1
-			var w := (x - start) * CELL
+			var max_x := x
+			while max_x + 1 < gen.width and not gen.is_floor(max_x + 1, y) and used[y * gen.width + max_x + 1] == 0:
+				max_x += 1
+			var max_y := y
+			while max_y + 1 < gen.height:
+				var row_ok := true
+				for xx in range(x, max_x + 1):
+					if gen.is_floor(xx, max_y + 1) or used[(max_y + 1) * gen.width + xx] == 1:
+						row_ok = false
+						break
+				if not row_ok:
+					break
+				max_y += 1
+			for yy in range(y, max_y + 1):
+				for xx in range(x, max_x + 1):
+					used[yy * gen.width + xx] = 1
+			var w := (max_x - x + 1) * CELL
+			var h := (max_y - y + 1) * CELL
 			var shape := CollisionShape2D.new()
 			var rect := RectangleShape2D.new()
-			rect.size = Vector2(w, CELL)
+			rect.size = Vector2(w, h)
 			shape.shape = rect
-			shape.position = Vector2(start * CELL + w * 0.5, y * CELL + CELL * 0.5)
+			shape.position = Vector2(x * CELL + w * 0.5, y * CELL + h * 0.5)
 			body.add_child(shape)
+	if OS.is_debug_build() and "--fpslog" in OS.get_cmdline_user_args():
+		print("Collision shapes: %d" % body.get_child_count())
 
 
 func _spawn_player() -> void:
@@ -199,6 +228,64 @@ func _build_ui() -> void:
 	victory.menu_requested.connect(_on_surface_requested)
 
 	hud.bind(self)
+
+
+func _count_nodes() -> void:
+	var counts: Dictionary = {}
+	_count_recursive(self, counts)
+	var parts: Array[String] = []
+	for k in counts:
+		parts.append("%s=%d" % [k, counts[k]])
+	parts.sort()
+	print("NODE COUNTS: " + " ".join(parts))
+	var hud_counts: Dictionary = {}
+	if hud:
+		_count_recursive(hud, hud_counts)
+	var hp: Array[String] = []
+	for k in hud_counts:
+		hp.append("%s=%d" % [k, hud_counts[k]])
+	hp.sort()
+	print("HUD COUNTS: " + " ".join(hp))
+
+
+func _count_recursive(n: Node, counts: Dictionary) -> void:
+	var key := n.get_class()
+	counts[key] = int(counts.get(key, 0)) + 1
+	for c in n.get_children():
+		_count_recursive(c, counts)
+
+
+func _apply_debug_hide() -> void:
+	if not OS.is_debug_build():
+		return
+	var hide := ""
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--hide="):
+			hide = arg.substr(7)
+	if hide == "":
+		return
+	if hide.contains("hud") and hud:
+		hud.visible = false
+	if hide.contains("snow") and _snow:
+		_snow.visible = false
+	if hide.contains("cave") and cave_layer:
+		cave_layer.visible = false
+	if hide.contains("entities"):
+		for e in enemies:
+			e.visible = false
+		if player:
+			player.visible = false
+	print("DEBUG HIDE: " + hide)
+
+
+func _apply_quality() -> void:
+	var q := int(GameState.settings.get("quality", 2))
+	Fx.effect_scale = [0.45, 0.75, 1.0][clampi(q, 0, 2)]
+	if _snow:
+		_snow.visible = q > 0
+		_snow.set_process(q > 0)
+	if player:
+		player.quality = q
 
 
 func _build_snow() -> void:
@@ -270,20 +357,23 @@ func _spawn_boss_arena_objects() -> void:
 
 
 func _add_arena_lights() -> void:
+	# Additive glows instead of 2D lights: one draw call each, no lighting pass.
 	var center := gen.world_pos(gen.boss_cell)
 	for spec in [
-		[center, Color(1.0, 0.28, 0.32), 1.25, 10.0],
-		[center + Vector2(0, 420), Color(0.45, 0.65, 1.0), 0.55, 5.0],
-		[center + Vector2(-520, 0), Color(0.9, 0.25, 0.35), 0.65, 5.0],
-		[center + Vector2(520, 0), Color(0.9, 0.25, 0.35), 0.65, 5.0],
+		[center, Color(1.0, 0.22, 0.30, 0.16), Vector2(16.0, 11.0)],
+		[center + Vector2(0, 470), Color(0.4, 0.7, 1.0, 0.10), Vector2(7.0, 6.0)],
 	]:
-		var l := PointLight2D.new()
-		l.texture = Fx.soft_texture()
-		l.position = spec[0]
-		l.color = spec[1]
-		l.energy = spec[2]
-		l.texture_scale = spec[3]
-		add_child(l)
+		var s := Sprite2D.new()
+		s.texture = Fx.soft_texture()
+		var mat := CanvasItemMaterial.new()
+		mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+		mat.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
+		s.material = mat
+		s.position = spec[0]
+		s.modulate = spec[1]
+		s.scale = spec[2]
+		s.z_index = -2
+		add_child(s)
 
 
 func _run_boss_intro() -> void:
@@ -293,6 +383,7 @@ func _run_boss_intro() -> void:
 	if boss and not _boss_started:
 		_boss_started = true
 		boss.begin()
+		hud.set_boss_mode(true)
 		hud.show_boss()
 
 
@@ -327,6 +418,15 @@ func _process(delta: float) -> void:
 		if depth_timer <= 0.0:
 			depth_timer = 0.5
 			GameState.record_depth(current_depth)
+		if _fps_log:
+			_fps_log_timer += delta
+			if _fps_log_timer >= 2.0:
+				_fps_log_timer = 0.0
+				print("FPS_REAL %.1f fps  objects=%d prims=%d" % [
+					Engine.get_frames_per_second(),
+					Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME),
+					Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME),
+				])
 		autosave_timer += delta
 		if autosave_timer >= AUTOSAVE_INTERVAL:
 			autosave_timer = 0.0
@@ -339,8 +439,8 @@ func _process(delta: float) -> void:
 		var target := player.global_position + player.aim_dir * 34.0
 		var target_zoom := Vector2.ONE
 		if boss and boss.active and not boss.dead:
-			target = player.global_position.lerp(boss.global_position, 0.35) + player.aim_dir * 18.0
-			target_zoom = Vector2(0.88, 0.88)
+			target = player.global_position.lerp(boss.global_position, 0.45) + player.aim_dir * 14.0
+			target_zoom = Vector2(0.85, 0.85)
 		camera.global_position = target
 		camera.zoom = camera.zoom.lerp(target_zoom, clampf(delta * 2.4, 0.0, 1.0))
 		trauma = maxf(0.0, trauma - delta * 1.5)
@@ -431,7 +531,10 @@ func _reveal_around(pos: Vector2, radius: float) -> void:
 			if x < 0 or y < 0 or x >= gen.width or y >= gen.height:
 				continue
 			if Vector2(x - c.x, y - c.y).length() <= radius:
-				explored[y * gen.width + x] = 1
+				var idx := y * gen.width + x
+				if explored[idx] == 0:
+					explored[idx] = 1
+					explored_version += 1
 
 
 # ---------------------------------------------------------------- combat / fx
@@ -624,6 +727,7 @@ func on_boss_defeated(pos: Vector2) -> void:
 	boss_defeated = true
 	boss = null
 	hud.hide_boss()
+	hud.set_boss_mode(false)
 	hud.set_objective("ACTIVATE THE ABYSSAL BEACON", "THE LEVIATHAN IS SILENT")
 	GameState.add_kill()
 	GameState.save_run()

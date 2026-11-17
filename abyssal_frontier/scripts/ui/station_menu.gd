@@ -1,6 +1,8 @@
 class_name StationMenu
 extends CanvasLayer
 
+const ICONS := preload("res://assets/textures/icons.png")
+
 signal dive_requested()
 signal menu_requested()
 signal closed()
@@ -152,9 +154,15 @@ func _refresh() -> void:
 		c.queue_free()
 	for kind in ["ferrite", "crystal", "bio"]:
 		var h := UI.hbox(4)
-		var sw := ColorRect.new()
-		sw.color = GameState.RESOURCE_COLORS[kind]
-		sw.custom_minimum_size = Vector2(8, 8)
+		var sw := TextureRect.new()
+		var icon := AtlasTexture.new()
+		icon.atlas = ICONS
+		icon.region = Rect2({"ferrite": 3, "crystal": 4, "bio": 5}[kind] * 12, 0, 12, 12)
+		sw.texture = icon
+		sw.custom_minimum_size = Vector2(13, 13)
+		sw.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		sw.stretch_mode = TextureRect.STRETCH_SCALE
+		sw.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		h.add_child(sw)
 		h.add_child(UI.label(str(GameState.resource_count(kind)), 19, GameState.RESOURCE_COLORS[kind], UI.BODY_BOLD))

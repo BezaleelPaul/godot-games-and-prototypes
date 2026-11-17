@@ -100,10 +100,10 @@ const SECTORS := [
 		"depth_start": 4700.0,
 		"depth_end": 5000.0,
 		"size": Vector2i(52, 40),
-		"base": Color(0.12, 0.035, 0.07),
-		"rock": Color(0.24, 0.085, 0.12),
+		"base": Color(0.18, 0.055, 0.10),
+		"rock": Color(0.32, 0.11, 0.16),
 		"accent": Color(1.0, 0.38, 0.45),
-		"water": Color(0.05, 0.01, 0.025),
+		"water": Color(0.075, 0.018, 0.035),
 		"enemies": [],
 		"enemy_count": 0,
 		"hazards": 4,
@@ -154,6 +154,8 @@ var settings := {
 	"fullscreen": false,
 	"shake": true,
 	"damage_numbers": true,
+	"quality": 2,
+	"show_fps": false,
 }
 var meta := {
 	"best_depth": 0,
