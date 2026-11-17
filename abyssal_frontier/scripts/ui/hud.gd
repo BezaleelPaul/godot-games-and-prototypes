@@ -1,0 +1,477 @@
+class_name HUD
+extends CanvasLayer
+## In-dive interface: survival bars, objective, depth, cargo, sonar map and prompts.
+
+var world = null
+var player: Player = null
+var root: Control
+var bar_hull: StatBar
+var bar_o2: StatBar
+var bar_power: StatBar
+var cd_torpedo: CooldownBar
+var cd_sonar: CooldownBar
+var depth_gauge: DepthGauge
+var depth_big: Label
+var sector_code: Label
+var sector_name: Label
+var objective_label: Label
+var progress_label: Label
+var cargo_panel: PanelContainer
+var cargo_labels: Dictionary = {}
+var time_label: Label
+var kill_label: Label
+var minimap: Minimap
+var reticle: Reticle
+var vignette: HudVignette
+var prompt_panel: PanelContainer
+var prompt_label: Label
+var hint_panel: PanelContainer
+var hint_label: Label
+var toast_box: VBoxContainer
+var boss_root: VBoxContainer
+var boss_bar: ProgressBar
+var boss_name: Label
+var boss_weak: Label
+var intro: Control
+var intro_code: Label
+var intro_name: Label
+var intro_brief: Label
+var _intro_tween: Tween
+var _hint_tween: Tween
+var _last_depth := -1
+var _toast_count := 0
+var _boss_ratio := 1.0
+
+
+func _ready() -> void:
+	layer = 5
+	process_mode = Node.PROCESS_MODE_PAUSABLE
+	root = Control.new()
+	root.size = get_viewport().get_visible_rect().size
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(root)
+	get_viewport().size_changed.connect(_on_viewport_resize)
+	_build()
+	_on_viewport_resize()
+
+
+func bind(world_ref) -> void:
+	world = world_ref
+	player = world.player
+	minimap.world = world
+	reticle.world = world
+	vignette.player = player
+	sector_code.text = String(world.info.get("code", "SECTOR 01"))
+	sector_name.text = String(world.info.get("name", ""))
+	depth_gauge.max_depth = float(world.info.get("depth_end", 1200.0)) - float(world.info.get("depth_start", 0.0))
+	objective_label.text = world.get_objective()
+	progress_label.text = world.get_progress()
+	set_objective(objective_label.text, progress_label.text)
+
+
+func _build() -> void:
+	vignette = HudVignette.new()
+	root.add_child(vignette)
+	reticle = Reticle.new()
+	root.add_child(reticle)
+
+	# Top-left: survival systems.
+	var stats_panel := _hud_panel(UI.CYAN)
+	stats_panel.custom_minimum_size = Vector2(284, 0)
+	stats_panel.position = Vector2(22, 18)
+	root.add_child(stats_panel)
+	var sv := UI.vbox(4)
+	stats_panel.add_child(sv)
+	var st := UI.label("NEREID // SYSTEMS", 11, Color(0.55, 0.82, 0.84), UI.BODY_BOLD)
+	sv.add_child(st)
+	bar_hull = StatBar.new()
+	bar_hull.title = "HULL INTEGRITY"
+	bar_hull.bar_color = UI.CYAN
+	sv.add_child(bar_hull)
+	bar_o2 = StatBar.new()
+	bar_o2.title = "OXYGEN"
+	bar_o2.bar_color = UI.GREEN
+	bar_o2.low_threshold = 22.0
+	sv.add_child(bar_o2)
+	bar_power = StatBar.new()
+	bar_power.title = "REACTOR POWER"
+	bar_power.bar_color = UI.AMBER
+	bar_power.low_threshold = 15.0
+	sv.add_child(bar_power)
+
+	# Top-center objective.
+	var obj_panel := _hud_panel(UI.AMBER)
+	obj_panel.custom_minimum_size = Vector2(446, 0)
+	root.add_child(obj_panel)
+	obj_panel.name = "ObjectivePanel"
+	var ov := UI.vbox(2)
+	obj_panel.add_child(ov)
+	ov.add_child(UI.label("PRIMARY OBJECTIVE", 11, UI.AMBER, UI.BODY_BOLD))
+	objective_label = UI.label("RECOVER RESONANCE SHARDS", 18, UI.WHITE, UI.BODY_BOLD)
+	ov.add_child(objective_label)
+	progress_label = UI.label("0 / 3", 14, UI.CYAN, UI.BODY_BOLD)
+	ov.add_child(progress_label)
+
+	# Top-right depth.
+	var depth_panel := _hud_panel(UI.CYAN)
+	depth_panel.custom_minimum_size = Vector2(276, 0)
+	root.add_child(depth_panel)
+	depth_panel.name = "DepthPanel"
+	var dh := UI.hbox(12)
+	depth_panel.add_child(dh)
+	depth_gauge = DepthGauge.new()
+	dh.add_child(depth_gauge)
+	var dv := UI.vbox(0)
+	dv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dh.add_child(dv)
+	dv.add_child(UI.label("DEPTH", 11, Color(0.55, 0.8, 0.82), UI.BODY_BOLD))
+	depth_big = UI.title("0 M", 32, UI.WHITE)
+	dv.add_child(depth_big)
+	sector_code = UI.label("SECTOR 01", 12, UI.AMBER, UI.BODY_BOLD)
+	dv.add_child(sector_code)
+	sector_name = UI.label("THE SUNLIT SHELF", 14, Color(0.65, 0.83, 0.85), UI.BODY_MEDIUM)
+	sector_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	sector_name.custom_minimum_size = Vector2(200, 0)
+	dv.add_child(sector_name)
+
+	# Boss health.
+	boss_root = UI.vbox(2)
+	boss_root.custom_minimum_size = Vector2(520, 0)
+	boss_root.visible = false
+	root.add_child(boss_root)
+	var boss_panel := _hud_panel(UI.RED)
+	boss_panel.custom_minimum_size = Vector2(520, 0)
+	boss_root.add_child(boss_panel)
+	var bv := UI.vbox(4)
+	boss_panel.add_child(bv)
+	var bh := UI.hbox(8)
+	boss_name = UI.label("THE LEVIATHAN", 16, UI.RED, UI.BODY_BOLD)
+	bh.add_child(boss_name)
+	var flex := Control.new()
+	flex.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bh.add_child(flex)
+	boss_weak = UI.label("", 12, UI.AMBER, UI.BODY_BOLD)
+	bh.add_child(boss_weak)
+	bv.add_child(bh)
+	boss_bar = ProgressBar.new()
+	boss_bar.show_percentage = false
+	boss_bar.custom_minimum_size = Vector2(0, 12)
+	boss_bar.max_value = 1.0
+	boss_bar.value = 1.0
+	boss_bar.add_theme_stylebox_override("background", UI.stylebox(Color(0.06, 0.01, 0.02, 0.9), Color(0.6, 0.1, 0.12, 0.5), 1, 2))
+	boss_bar.add_theme_stylebox_override("fill", UI.stylebox(Color(0.95, 0.22, 0.25, 0.85), Color(1.0, 0.4, 0.35), 1, 2))
+	bv.add_child(boss_bar)
+
+	# Bottom-left cargo.
+	cargo_panel = _hud_panel(UI.CYAN)
+	cargo_panel.custom_minimum_size = Vector2(238, 0)
+	root.add_child(cargo_panel)
+	var cv := UI.vbox(3)
+	cargo_panel.add_child(cv)
+	cv.add_child(UI.label("CARGO SALVAGE", 11, Color(0.55, 0.8, 0.82), UI.BODY_BOLD))
+	for kind in ["ferrite", "crystal", "bio"]:
+		var row := UI.hbox(8)
+		var sw := ColorRect.new()
+		sw.color = GameState.RESOURCE_COLORS[kind]
+		sw.custom_minimum_size = Vector2(7, 7)
+		sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(sw)
+		var name_label := UI.label(GameState.RESOURCE_NAMES[kind], 14, Color(0.68, 0.82, 0.83), UI.BODY_MEDIUM)
+		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(name_label)
+		var count := UI.label("0", 16, GameState.RESOURCE_COLORS[kind], UI.BODY_BOLD)
+		row.add_child(count)
+		cargo_labels[kind] = count
+		cv.add_child(row)
+	cv.add_child(UI.hsep(Color(0.2, 0.5, 0.52, 0.22)))
+	var foot := UI.hbox(10)
+	time_label = UI.label("00:00", 13, Color(0.55, 0.72, 0.74), UI.BODY_BOLD)
+	foot.add_child(time_label)
+	var fflex := Control.new()
+	fflex.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	foot.add_child(fflex)
+	kill_label = UI.label("KILLS 0", 13, Color(0.55, 0.72, 0.74), UI.BODY_BOLD)
+	foot.add_child(kill_label)
+	cv.add_child(foot)
+
+	# Bottom-right minimap.
+	var map_panel := _hud_panel(UI.CYAN)
+	map_panel.custom_minimum_size = Vector2(224, 0)
+	root.add_child(map_panel)
+	var mv := UI.vbox(4)
+	map_panel.add_child(mv)
+	var mh := UI.hbox(6)
+	mh.add_child(UI.label("SONAR MAP", 11, Color(0.55, 0.8, 0.82), UI.BODY_BOLD))
+	var mf := Control.new()
+	mf.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mh.add_child(mf)
+	mh.add_child(UI.label("Q // PING", 10, Color(0.45, 0.65, 0.67), UI.BODY_BOLD))
+	mv.add_child(mh)
+	minimap = Minimap.new()
+	mv.add_child(minimap)
+
+	# Bottom-center weapon status.
+	var cd_box := UI.hbox(22)
+	cd_box.custom_minimum_size = Vector2(360, 0)
+	root.add_child(cd_box)
+	cd_box.name = "CooldownBox"
+	cd_torpedo = CooldownBar.new()
+	cd_torpedo.title = "TORPEDO"
+	cd_torpedo.custom_minimum_size = Vector2(168, 26)
+	cd_box.add_child(cd_torpedo)
+	cd_sonar = CooldownBar.new()
+	cd_sonar.title = "SONAR"
+	cd_sonar.custom_minimum_size = Vector2(168, 26)
+	cd_box.add_child(cd_sonar)
+
+	# Prompt + hint.
+	prompt_panel = PanelContainer.new()
+	prompt_panel.add_theme_stylebox_override("panel", UI.stylebox(Color(0.01, 0.05, 0.06, 0.9), Color(UI.CYAN.r, UI.CYAN.g, UI.CYAN.b, 0.7), 1, 3))
+	prompt_panel.visible = false
+	root.add_child(prompt_panel)
+	var ph := UI.hbox(10)
+	prompt_panel.add_child(ph)
+	ph.add_child(UI.keycap("E / Y", UI.CYAN))
+	prompt_label = UI.label("DOCK", 15, UI.WHITE, UI.BODY_BOLD)
+	ph.add_child(prompt_label)
+
+	hint_panel = PanelContainer.new()
+	hint_panel.add_theme_stylebox_override("panel", UI.stylebox(Color(0.01, 0.04, 0.05, 0.82), Color(0.2, 0.5, 0.52, 0.40), 1, 3))
+	hint_panel.visible = false
+	root.add_child(hint_panel)
+	hint_label = UI.label("", 15, Color(0.75, 0.9, 0.9), UI.BODY_MEDIUM)
+	hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint_label.custom_minimum_size = Vector2(480, 0)
+	hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint_panel.add_child(hint_label)
+
+	# Notifications.
+	toast_box = UI.vbox(6)
+	toast_box.custom_minimum_size = Vector2(360, 0)
+	root.add_child(toast_box)
+
+	# Sector intro overlay.
+	_build_intro()
+
+
+func _build_intro() -> void:
+	intro = Control.new()
+	UI.anchor_full(intro)
+	intro.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	intro.visible = false
+	root.add_child(intro)
+	var shade := ColorRect.new()
+	shade.color = Color(0.0, 0.008, 0.014, 0.52)
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UI.anchor_full(shade)
+	intro.add_child(shade)
+	var center := CenterContainer.new()
+	UI.anchor_full(center)
+	intro.add_child(center)
+	var v := UI.vbox(6, BoxContainer.ALIGNMENT_CENTER)
+	v.custom_minimum_size = Vector2(700, 0)
+	center.add_child(v)
+	intro_code = UI.label("SECTOR 01 // 120 M", 15, UI.AMBER, UI.BODY_BOLD)
+	intro_code.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(intro_code)
+	intro_name = UI.glow_title("THE SUNLIT SHELF", 54, UI.CYAN)
+	intro_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(intro_name)
+	var line := ColorRect.new()
+	line.color = Color(UI.CYAN.r, UI.CYAN.g, UI.CYAN.b, 0.55)
+	line.custom_minimum_size = Vector2(420, 1)
+	line.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	v.add_child(line)
+	intro_brief = UI.body("", 19, Color(0.72, 0.88, 0.9))
+	intro_brief.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	intro_brief.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(intro_brief)
+
+
+func _hud_panel(accent: Color) -> PanelContainer:
+	var p := PanelContainer.new()
+	var sb := UI.stylebox(Color(0.008, 0.032, 0.042, 0.74), Color(accent.r, accent.g, accent.b, 0.30), 1, 4)
+	sb.content_margin_left = 12
+	sb.content_margin_right = 12
+	sb.content_margin_top = 10
+	sb.content_margin_bottom = 10
+	p.add_theme_stylebox_override("panel", sb)
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return p
+
+
+func _on_viewport_resize() -> void:
+	root.size = get_viewport().get_visible_rect().size
+	var w := root.size.x
+	var h := root.size.y
+	# Fill layouts created before the root had its final size.
+	var op: Control = root.get_node_or_null("ObjectivePanel")
+	if op:
+		op.position = Vector2((w - op.custom_minimum_size.x) * 0.5, 18)
+	var dp: Control = root.get_node_or_null("DepthPanel")
+	if dp:
+		dp.position = Vector2(w - dp.custom_minimum_size.x - 22, 18)
+	var cb: Control = root.get_node_or_null("CooldownBox")
+	if cb:
+		cb.position = Vector2((w - cb.custom_minimum_size.x) * 0.5, h - 52)
+		cargo_panel.position = Vector2(22, h - cargo_panel.get_combined_minimum_size().y - 22)
+		map_panel_position(w, h)
+		prompt_panel.position = Vector2((w - 340) * 0.5, h - 100)
+		hint_panel.position = Vector2((w - 500) * 0.5, h - 152)
+		toast_box.position = Vector2(22, 178)
+		boss_root.position = Vector2((w - 520) * 0.5, h - 154)
+
+
+func map_panel_position(w: float, h: float) -> void:
+	var map_panel: Control = minimap.get_parent().get_parent()
+	if map_panel:
+		map_panel.position = Vector2(w - 224 - 22, h - map_panel.get_combined_minimum_size().y - 22)
+
+
+func _process(delta: float) -> void:
+	if world == null or player == null:
+		return
+	bar_hull.set_values(player.hull, player.max_hull)
+	bar_o2.set_values(player.o2, player.max_o2)
+	bar_power.set_values(player.battery, player.max_battery)
+	cd_torpedo.set_state(1.0 - clampf(player.fire_cooldown / 0.44, 0.0, 1.0),
+		"READY" if player.fire_cooldown <= 0.0 and player.battery >= 4.0 else ("NO POWER" if player.battery < 4.0 else "%.1fs" % player.fire_cooldown),
+		UI.CYAN if player.fire_cooldown <= 0.0 and player.battery >= 4.0 else UI.AMBER)
+	cd_sonar.set_state(1.0 - clampf(player.sonar_cooldown / 8.0, 0.0, 1.0),
+		"READY" if player.sonar_cooldown <= 0.0 else "%.1fs" % player.sonar_cooldown,
+		UI.VIOLET if player.sonar_cooldown <= 0.0 else UI.MUTED)
+	cd_torpedo.queue_redraw()
+	cd_sonar.queue_redraw()
+
+	var d := int(world.current_depth)
+	if d != _last_depth:
+		_last_depth = d
+		depth_big.text = _thousands(d) + " M"
+		depth_gauge.set_depth(world.current_depth - float(world.info.get("depth_start", 0.0)), float(world.info.get("depth_end", 1000.0)) - float(world.info.get("depth_start", 0.0)))
+
+	for kind in cargo_labels:
+		var txt := str(GameState.resource_count(kind))
+		if cargo_labels[kind].text != txt:
+			cargo_labels[kind].text = txt
+	time_label.text = GameState.format_time(float(GameState.run.get("stats", {}).get("time", 0.0)))
+	var kills := int(GameState.run.get("stats", {}).get("kills", 0))
+	kill_label.text = "KILLS %d" % kills
+	if world.boss and not world.boss.dead:
+		boss_weak.text = "WEAK POINT EXPOSED" if world.boss.weak else ""
+		reticle.visible = Input.get_mouse_mode() == Input.MOUSE_MODE_HIDDEN and not get_tree().paused
+	else:
+		reticle.visible = Input.get_mouse_mode() == Input.MOUSE_MODE_HIDDEN and not get_tree().paused
+	if get_tree().paused:
+		reticle.visible = false
+
+
+func set_objective(text: String, progress: String) -> void:
+	objective_label.text = text
+	progress_label.text = progress
+
+
+func set_prompt(text: String) -> void:
+	if text == "":
+		prompt_panel.visible = false
+		return
+	prompt_panel.visible = true
+	prompt_label.text = text
+
+
+func show_hint(text: String, duration := 4.0) -> void:
+	hint_label.text = text
+	hint_panel.visible = true
+	hint_panel.modulate.a = 0.0
+	if _hint_tween and _hint_tween.is_valid():
+		_hint_tween.kill()
+	_hint_tween = create_tween()
+	_hint_tween.tween_property(hint_panel, "modulate:a", 1.0, 0.25)
+	_hint_tween.tween_interval(maxf(0.5, duration))
+	_hint_tween.tween_property(hint_panel, "modulate:a", 0.0, 0.5)
+	_hint_tween.tween_callback(func(): hint_panel.visible = false)
+
+
+func notify(text: String, color := UI.CYAN, duration := 2.8) -> void:
+	var panel := PanelContainer.new()
+	var sb := UI.stylebox(Color(0.008, 0.03, 0.04, 0.86), Color(color.r, color.g, color.b, 0.55), 1, 3)
+	sb.content_margin_left = 10
+	sb.content_margin_right = 12
+	sb.content_margin_top = 5
+	sb.content_margin_bottom = 5
+	sb.border_width_left = 3
+	panel.add_theme_stylebox_override("panel", sb)
+	panel.custom_minimum_size = Vector2(350, 0)
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var l := UI.label(text, 14, color, UI.BODY_BOLD)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	panel.add_child(l)
+	toast_box.add_child(panel)
+	_toast_count += 1
+	while toast_box.get_child_count() > 4:
+		var old := toast_box.get_child(0)
+		toast_box.remove_child(old)
+		old.queue_free()
+	panel.modulate.a = 0.0
+	var tw := create_tween()
+	tw.tween_property(panel, "modulate:a", 1.0, 0.15)
+	tw.tween_interval(duration)
+	tw.tween_property(panel, "modulate:a", 0.0, 0.4)
+	tw.tween_callback(func():
+		if is_instance_valid(panel):
+			panel.queue_free()
+	)
+
+
+func flash_damage(amount := 1.0) -> void:
+	vignette.flash(amount)
+
+
+func pulse_cargo() -> void:
+	if not is_instance_valid(cargo_panel):
+		return
+	var tw := create_tween()
+	cargo_panel.scale = Vector2(1.02, 1.02)
+	tw.tween_property(cargo_panel, "scale", Vector2.ONE, 0.18)
+
+
+func show_boss() -> void:
+	boss_root.visible = true
+	boss_bar.value = 1.0
+	boss_name.text = "THE LEVIATHAN"
+
+
+func set_boss_health(ratio: float) -> void:
+	boss_root.visible = true
+	boss_bar.value = clampf(ratio, 0.0, 1.0)
+
+
+func hide_boss() -> void:
+	boss_root.visible = false
+
+
+func show_intro(code: String, name_text: String, brief: String, color := UI.CYAN) -> void:
+	intro_code.text = code
+	intro_name.text = name_text
+	intro_name.add_theme_color_override("font_color", color)
+	intro_brief.text = brief
+	intro.visible = true
+	intro.modulate.a = 0.0
+	if _intro_tween and _intro_tween.is_valid():
+		_intro_tween.kill()
+	_intro_tween = create_tween()
+	_intro_tween.tween_property(intro, "modulate:a", 1.0, 0.45)
+	_intro_tween.tween_interval(1.9)
+	_intro_tween.tween_property(intro, "modulate:a", 0.0, 0.75)
+	_intro_tween.tween_callback(func(): intro.visible = false)
+
+
+func _thousands(v: int) -> String:
+	var s := str(v)
+	var out := ""
+	var count := 0
+	for i in range(s.length() - 1, -1, -1):
+		out = s[i] + out
+		count += 1
+		if count % 3 == 0 and i > 0:
+			out = "," + out
+	return out
