@@ -40,6 +40,8 @@ textures/default_filters/use_nearest_mipmap_filter=false
 environment/defaults/default_clear_color=Color(0.011, 0.03, 0.045, 1)
 2d/snap/snap_2d_transforms_to_pixel=false
 anti_aliasing/quality/msaa_2d=0
+textures/vram_compression/import_etc2_astc=true
+textures/vram_compression/import_s3tc_bptc=true
 
 [physics]
 

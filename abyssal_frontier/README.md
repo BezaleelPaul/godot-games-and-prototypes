@@ -22,6 +22,10 @@ godot --path abyssal_frontier
 
 The main scene is `scenes/MainMenu.tscn`.
 
+### macOS test build
+
+The repository includes a **Universal 2 (Apple Silicon + Intel)** macOS export preset and a signed test package workflow. The exported app is ad-hoc signed with `rcodesign` and **not notarized**, so first launch requires right-click → Open or clearing the quarantine attribute. Full tester instructions are in [MACOS_TESTING.md](MACOS_TESTING.md); maintainer build/signing steps are in [MACOS_BUILD.md](MACOS_BUILD.md).
+
 ## Controls
 
 | Action | Keyboard / Mouse | Gamepad |
@@ -77,11 +81,17 @@ abyssal_frontier/
 ├── assets/
 │   ├── audio/            # Generated WAV one-shots + OGG music/ambience
 │   ├── textures/         # Generated pixel-art tiles, sprites, icons and backdrops
-│   └── fonts/            # Orbitron + Rajdhani (SIL Open Font License)
+│   ├── fonts/            # Orbitron + Rajdhani (SIL Open Font License)
+│   └── icon.icns         # macOS application icon
+├── export_presets.cfg    # Universal macOS exporter configuration
+├── MACOS_BUILD.md        # Export + ad-hoc signing steps
+├── MACOS_TESTING.md      # Instructions for the macOS tester
 ├── tests/                # Headless gameplay, flow, FPS and screenshot harnesses
 ├── tools/
 │   ├── generate_audio.py
-│   └── generate_textures.py
+│   ├── generate_textures.py
+│   ├── make_icns.py
+│   └── sign_macos.sh
 └── screenshots/
 ```
 
@@ -123,7 +133,16 @@ See [PERFORMANCE.md](PERFORMANCE.md) for the optimisation breakdown and benchmar
 
 ## Exporting
 
-Install the Godot export templates for your target platform, then use **Project → Export** to add a Linux, Windows or macOS preset. The project is set up for the GL Compatibility renderer so it runs on integrated GPUs and older hardware.
+The committed **macOS** preset produces a Universal 2 app bundle. For macOS specifically:
+
+```bash
+godot --headless --path abyssal_frontier --import
+godot --headless --path abyssal_frontier --export-release "macOS" build/macos/AbyssalFrontier.zip
+```
+
+Then ad-hoc sign the `.app` with `tools/sign_macos.sh` (see [MACOS_BUILD.md](MACOS_BUILD.md)). Notarization needs an Apple Developer ID certificate and is not configured in this repository.
+
+For other platforms, install the matching Godot export templates and use **Project → Export**. The project is set up for the GL Compatibility renderer so it runs on integrated GPUs and older hardware.
 
 ## Credits
 
