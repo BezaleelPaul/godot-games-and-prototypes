@@ -6,6 +6,7 @@ var _help: HowToPlayPanel
 var _settings_host: Control
 var _help_host: Control
 var _confirm_layer: Control
+var _confirm_cancel: Button
 var _continue_button: Button
 var _new_button: Button
 var _save_note: Label
@@ -198,8 +199,9 @@ func _animate() -> void:
 func _on_new_dive() -> void:
 	if GameState.has_save():
 		_confirm_layer.visible = true
-		_confirm_layer.get_child(0).visible = true
 		AudioManager.play_sfx("click", -2.0)
+		if _confirm_cancel:
+			_confirm_cancel.grab_focus.call_deferred()
 	else:
 		_launch_new()
 
@@ -286,6 +288,7 @@ func _build_confirm() -> void:
 	row.add_child(cancel)
 	row.add_child(go)
 	v.add_child(row)
+	_confirm_cancel = cancel
 	cancel.grab_focus.call_deferred()
 
 

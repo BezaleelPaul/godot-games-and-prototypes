@@ -11,6 +11,7 @@ func _ready() -> void:
 	get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
 	await get_tree().create_timer(1.2).timeout
 	check(get_tree().current_scene != null and get_tree().current_scene.name == "MainMenu", "main menu loads")
+	check(Fader._rect != null and Fader._rect.size.x >= 640.0 and Fader._rect.size.y >= 360.0, "transition fader covers the viewport")
 	var menu: Node = get_tree().current_scene
 	menu._launch_new()
 	await get_tree().create_timer(2.8).timeout

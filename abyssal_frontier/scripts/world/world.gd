@@ -459,6 +459,8 @@ func spawn_hostile_projectile(pos: Vector2, dir: Vector2, damage: float) -> void
 
 
 func spawn_pickup(kind: String, amount: int, pos: Vector2) -> void:
+	if gen and gen.is_wall_at(pos):
+		pos = _nearest_floor(pos)
 	var p := Pickup.new()
 	p.world = self
 	p.kind = kind
@@ -643,6 +645,9 @@ func _activate_beacon() -> void:
 	_ended = true
 	beacon.activate()
 	hud.set_prompt("")
+	if player:
+		player.velocity = Vector2.ZERO
+		player.set_physics_process(false)
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	var stats: Dictionary = (GameState.run.get("stats", {}) as Dictionary).duplicate()
 	stats["cargo"] = GameState.total_cargo()

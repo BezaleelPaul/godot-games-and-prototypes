@@ -11,13 +11,21 @@ func _ready() -> void:
 	_rect = ColorRect.new()
 	_rect.color = Color(0.004, 0.012, 0.018, 1.0)
 	_rect.mouse_filter = Control.MOUSE_FILTER_STOP
-	_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_rect.position = Vector2.ZERO
+	_rect.size = get_viewport().get_visible_rect().size
 	add_child(_rect)
+	get_viewport().size_changed.connect(_fit_rect)
 	await get_tree().process_frame
 	var tw := create_tween()
 	tw.tween_property(_rect, "color:a", 0.0, 0.7).set_ease(Tween.EASE_OUT)
 	await tw.finished
 	_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+func _fit_rect() -> void:
+	if _rect:
+		_rect.position = Vector2.ZERO
+		_rect.size = get_viewport().get_visible_rect().size
 
 
 func go_to(path: String, fade_time := 0.35) -> void:
@@ -46,7 +54,8 @@ func flash(color := Color(0.8, 0.95, 1.0, 0.55), duration := 0.4) -> void:
 	var rect := ColorRect.new()
 	rect.color = color
 	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	rect.position = Vector2.ZERO
+	rect.size = get_viewport().get_visible_rect().size
 	add_child(rect)
 	var tw := create_tween()
 	tw.tween_property(rect, "color:a", 0.0, duration)
