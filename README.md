@@ -23,7 +23,7 @@ suite; both exit non-zero on failure.
 
 ```bash
 godot --headless --path abyssal_frontier --import
-godot --headless --path abyssal_frontier res://tests/GameTests.tscn   # 65 gameplay checks
+godot --headless --path abyssal_frontier res://tests/GameTests.tscn   # 66 gameplay checks
 godot --headless --path abyssal_frontier res://tests/FlowTest.tscn   # menu → dive → sector flow
 ```
 
