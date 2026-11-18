@@ -9,6 +9,7 @@ var damage := 25.0
 var life := 1.6
 var hostile := false
 var size := 1.0
+var quiet := false
 
 
 func _ready() -> void:
@@ -58,7 +59,8 @@ func _detonate(impact: bool) -> void:
 			world.spawn_impact(global_position, Color(1.0, 0.3, 0.35))
 		else:
 			world.spawn_explosion(global_position, size)
-		AudioManager.play_sfx("explosion", -13.0 if not hostile else -9.0, 1.4 if hostile else 1.0, 0.08)
+		if not quiet:
+			AudioManager.play_sfx("explosion", -13.0 if not hostile else -9.0, 1.4 if hostile else 1.0, 0.08)
 	queue_free()
 
 

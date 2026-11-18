@@ -34,13 +34,17 @@ func _ready() -> void:
 	var circle := CircleShape2D.new()
 	circle.radius = 14.0
 	shape.shape = circle
-	add_child(shape)
+	# Deferred: pickups are often spawned inside a physics callback (enemy death),
+	# and adding a shape mid-flush is illegal in Godot's physics server.
+	add_child.call_deferred(shape)
+	_time = randf() * TAU
 	_sprite = Sprite2D.new()
 	_sprite.texture = TEX
 	_sprite.hframes = 6
 	_sprite.frame = int(FRAMES.get(kind, 0))
 	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	_sprite.scale = Vector2(2.0, 2.0)
+	_sprite.scale = Vector2.ONE * randf_range(1.85, 2.15)
+	_sprite.flip_h = randf() < 0.5
 	_sprite.material = Fx.unshaded()
 	add_child(_sprite)
 	queue_redraw()
@@ -57,10 +61,11 @@ func _process(delta: float) -> void:
 		player = world.player
 	if player and player.alive:
 		var d := global_position.distance_to(player.global_position)
-		if d < 190.0:
+		var reach := GameState.magnet_radius()
+		if d < reach:
 			_magnet = true
 		if _magnet:
-			var pull := 220.0 + (190.0 - minf(d, 190.0)) * 3.2
+			var pull := 220.0 + (reach - minf(d, reach)) * 3.2
 			global_position = global_position.move_toward(player.global_position, pull * delta)
 			if d < 24.0:
 				_collect()
@@ -79,9 +84,12 @@ func _collect() -> void:
 	_collected = true
 	match kind:
 		"ferrite", "crystal", "bio":
-			GameState.add_resource(kind, amount)
+			var yield_amount := maxi(1, int(round(float(amount) * GameState.salvage_mult())))
+			if GameState.boon_level("scavenger") > 0 and randf() < GameState.boon_level("scavenger") * 0.35:
+				yield_amount += 1
+			GameState.add_resource(kind, yield_amount)
 			if world:
-				world.float_text(global_position, "+%d %s" % [amount, GameState.RESOURCE_NAMES[kind]], COLORS[kind])
+				world.float_text(global_position, "+%d %s" % [yield_amount, GameState.RESOURCE_NAMES[kind]], COLORS[kind])
 		"o2":
 			if player:
 				player.add_o2(30.0)

@@ -32,6 +32,16 @@ func _ready() -> void:
 			await _game(2, true)
 		"boss":
 			await _boss()
+		"openmap":
+			await _open_map()
+		"chart":
+			await _chart()
+		"kaiju":
+			await _kaiju()
+		"city":
+			await _city()
+		"domain":
+			await _domain()
 		"station":
 			await _station()
 		"death":
@@ -99,6 +109,83 @@ func _game(sector: int, combat := false) -> void:
 	_world.sonar_pulse(_world.player.global_position)
 	await get_tree().create_timer(0.35).timeout
 	await _shot("11_sonar_%d.png" % sector)
+
+
+func _open_map() -> void:
+	GameState.start_open_map()
+	GameState.run["seed"] = 90210
+	GameState.run["resources"] = {"ferrite": 40, "crystal": 30, "bio": 20}
+	GameState.save_run()
+	_world = load("res://scenes/World.tscn").instantiate()
+	add_child(_world)
+	await get_tree().create_timer(5.0).timeout
+	if _world:
+		var p: Player = _world.player
+		for i in 3:
+			_world.spawn_enemy(["angler", "jelly", "eel"][i], p.global_position + Vector2(200 + i * 110, -100 + i * 90))
+	await get_tree().create_timer(0.5).timeout
+	await _shot("21_openmap.png")
+
+
+func _chart() -> void:
+	GameState.start_open_map()
+	GameState.run["seed"] = 90210
+	GameState.save_run()
+	_world = load("res://scenes/World.tscn").instantiate()
+	add_child(_world)
+	await get_tree().create_timer(4.0).timeout
+	if _world:
+		_world.explored.fill(1)
+		_world.explored_version += 1
+		for mark in _world.landmark_nodes:
+			mark.discovered = true
+			GameState.discover_place(mark.place_id, mark.place_name, mark.style, _world.sector_index)
+		_world._toggle_map()
+	await get_tree().create_timer(0.5).timeout
+	await _shot("22_chart.png")
+
+
+func _kaiju() -> void:
+	_prepare(4)
+	await get_tree().create_timer(4.5).timeout
+	if _world:
+		var p: Player = _world.player
+		_world.spawn_kaiju(p.global_position + Vector2(340, -40))
+		await get_tree().create_timer(0.8).timeout
+	await _shot("23_kaiju.png")
+
+
+func _city() -> void:
+	_prepare(7)
+	await get_tree().create_timer(3.0).timeout
+	if _world:
+		for mark in _world.landmark_nodes:
+			if String(mark.style) == "city":
+				_world.player.global_position = mark.global_position + Vector2(0, 140)
+				_world.camera.global_position = _world.player.global_position
+				_world.camera.reset_smoothing()
+				break
+		await get_tree().create_timer(0.8).timeout
+	await _shot("24_city.png")
+
+
+func _domain() -> void:
+	GameState.start_open_map()
+	GameState.run["seed"] = 90210
+	GameState.save_run()
+	_world = load("res://scenes/World.tscn").instantiate()
+	add_child(_world)
+	await get_tree().create_timer(4.0).timeout
+	if _world and _world.domains.size() > 0:
+		var gate = _world.domains[0]
+		_world.player.global_position = gate.global_position + Vector2(0, 210)
+		_world.camera.global_position = _world.player.global_position
+		_world.camera.reset_smoothing()
+		await get_tree().create_timer(0.4).timeout
+		await _shot("25_domain_gate.png")
+		_world.start_domain(gate)
+		await get_tree().create_timer(2.4).timeout
+		await _shot("26_domain_boss.png")
 
 
 func _station() -> void:

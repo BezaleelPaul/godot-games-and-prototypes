@@ -8,6 +8,9 @@ var root: Control
 var stats_label: Label
 var time_label: Label
 var embers: CPUParticles2D
+var _title: Label
+var _story: Label
+var _kicker: Label
 
 
 func _ready() -> void:
@@ -40,12 +43,14 @@ func _build() -> void:
 	center.add_child(panel)
 	var v := UI.vbox(10)
 	panel.add_child(v)
-	var kicker := UI.label("MERIDIAN TRENCH  //  5,000 M", 13, UI.AMBER, UI.BODY_BOLD)
+	var kicker := UI.label("MERIDIAN TRENCH  //  8,000 M", 13, UI.AMBER, UI.BODY_BOLD)
 	kicker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(kicker)
+	_kicker = kicker
 	var title := UI.glow_title("BEACON IGNITED", 52, Color(0.6, 1.0, 0.94))
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(title)
+	_title = title
 	var line := ColorRect.new()
 	line.color = Color(0.5, 1.0, 0.9, 0.6)
 	line.custom_minimum_size = Vector2(460, 1)
@@ -56,6 +61,7 @@ func _build() -> void:
 	story.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	story.custom_minimum_size = Vector2(620, 0)
 	v.add_child(story)
+	_story = story
 	stats_label = UI.label("", 17, Color(0.7, 0.88, 0.88), UI.BODY_MEDIUM)
 	stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(stats_label)
@@ -76,19 +82,36 @@ func _build() -> void:
 	again.grab_focus.call_deferred()
 
 
-func show_result(stats: Dictionary) -> void:
+func show_result(stats: Dictionary, ending := "ignite") -> void:
 	visible = true
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	AudioManager.play_music("victory", 1.2)
 	AudioManager.play_sfx("victory", -2.0)
-	stats_label.text = "DIVE TIME  %s     KILLS  %d     SALVAGE  %d     SECTORS  %d" % [
+	if ending == "sever":
+		_kicker.text = "MERIDIAN TRENCH  //  THE SIGNAL ENDS"
+		_title.text = "SIGNAL SEVERED"
+		_title.add_theme_color_override("font_color", UI.VIOLET)
+		_story.text = "The lattice goes dark. The warden settles into the rock, and the Halcyon's dead finally stop broadcasting. NEREID rises alone through a trench that will never be mapped. Some doors are best left closed."
+	else:
+		_kicker.text = "MERIDIAN TRENCH  //  8,000 M"
+		_title.text = "BEACON IGNITED"
+		_title.add_theme_color_override("font_color", Color(0.6, 1.0, 0.94))
+		_story.text = "The Leviathan is silent. The Abyssal Beacon burns again, and for the first time in a century the Meridian Trench answers with light. NEREID rises with proof of what happened to the Halcyon — and a warning about what still sleeps below."
+	stats_label.text = "DIVE TIME  %s     KILLS  %d     SALVAGE  %d     SECTORS  %d\nRESONANCE SURGES  %d     EVOLUTIONS  %d     CONTRACT  %s" % [
 		GameState.format_time(float(stats.get("time", 0.0))),
 		int(stats.get("kills", 0)),
 		int(stats.get("cargo", GameState.total_cargo())),
 		int(stats.get("sector_reached", int(stats.get("sectors", 0)) + 1)),
+		int(stats.get("tier", 0)),
+		int(stats.get("boons", 0)),
+		String(stats.get("contract", "STANDARD DESCENT")),
 	]
-	time_label.text = "BEST TIME  %s     TOTAL VICTORIES  %d" % [
+	var iron_note := "   //   IRON DIVE" if bool(stats.get("iron", false)) else ""
+	time_label.text = "BEST TIME  %s     VICTORIES  %d     ENDINGS  DAWN %d / SILENCE %d%s" % [
 		GameState.format_time(float(GameState.meta.get("best_time", 0.0))),
 		int(GameState.meta.get("victories", 0)),
+		GameState.ending_count("ignite"),
+		GameState.ending_count("sever"),
+		iron_note,
 	]
 	AudioManager.play_sfx("shard", -2.0, 0.8)

@@ -11,10 +11,13 @@ func _ready() -> void:
 	print("=== ABYSSAL FRONTIER :: GAME TESTS ===")
 	await get_tree().process_frame
 	_test_generator()
+	_test_resonance()
 	await _test_world()
+	await _test_open_map()
 	await _test_death()
 	await _test_boss_and_victory()
 	_test_audio()
+	_test_assets()
 	print("=== RESULT: %d PASSED, %d FAILED ===" % [pass_count, fail_count])
 	if fail_count > 0:
 		for f in _failures:
@@ -44,15 +47,104 @@ func _test_generator() -> void:
 	check(gen.enemy_cells.size() >= 4, "enemies are placed")
 	check(gen.is_floor(gen.spawn.x, gen.spawn.y), "spawn is on floor")
 
-	for idx in range(0, 5):
+	for idx in range(0, GameState.SECTORS.size()):
 		var sector_gen := LevelGenerator.new()
-		sector_gen.generate(idx, 1000 + idx, idx == 4)
+		sector_gen.generate(idx, 1000 + idx, idx == GameState.SECTORS.size() - 1)
 		check(sector_gen.floor_cells.size() > 400, "sector %d generates a playable cave" % (idx + 1))
 
 	var arena := LevelGenerator.new()
-	arena.generate(4, 77, true)
+	arena.generate(GameState.SECTORS.size() - 1, 77, true)
 	check(arena.width > 0 and arena.boss_cell.y > arena.spawn.y, "boss arena has boss below entry")
 	check(arena.is_floor(arena.spawn.x, arena.spawn.y), "boss arena spawn is walkable")
+
+	var big := LevelGenerator.new()
+	big.generate_open(4242)
+	check(big.width >= 140 and big.height >= 110, "open map generates a large world")
+	check(big.floor_cells.size() > 4000, "open map has a large amount of open water")
+	check(big.shard_cells.is_empty(), "open map has no gated shards")
+	check(big.ore_cells.size() >= 40, "open map is rich in salvage")
+
+
+func _test_resonance() -> void:
+	GameState.start_new_run("standard", false)
+	check(GameState.tier() == 0 and GameState.pending_boons() == 0, "resonance starts empty")
+	var before := GameState.tier()
+	GameState.add_xp(GameState.xp_next() + 1.0)
+	check(GameState.tier() == before + 1, "resonance surge raises the tier")
+	check(GameState.pending_boons() >= 1, "a surge queues an evolution draft")
+	var choices: Array = GameState.roll_boon_choices(3)
+	check(choices.size() == 3, "three evolutions are drafted")
+	var distinct: bool = choices.size() == 3 and choices[0] != choices[1] and choices[1] != choices[2] and choices[0] != choices[2]
+	check(distinct, "drafted evolutions are distinct")
+	if choices.size() > 0:
+		var target := String(choices[0])
+		var level := GameState.boon_level(target)
+		check(GameState.grant_boon(target), "an evolution can be installed")
+		check(GameState.boon_level(target) == level + 1, "evolutions stack")
+		check(GameState.pending_boons() == 0, "installing resolves the draft")
+	var baseline := GameState.xp_mult()
+	GameState.start_new_run("ghost", true)
+	check(GameState.is_iron_dive(), "iron dive flag is stored on the run")
+	check(GameState.xp_mult() > baseline, "contract and iron modifiers raise resonance gain")
+	check(GameState.contract_name() == "GHOST PROTOCOL", "contract is applied to the run")
+	GameState.start_new_run("standard", false)
+	check(GameState.SECTORS.size() == 9, "nine biomes form the descent")
+	check(GameState.total_depth() >= 8000.0, "the descent reaches the bottom of the trench")
+	check(GameState.STORY_LOGS.size() == GameState.SECTORS.size(), "every sector has a black box log")
+	check(GameState.SECTOR_COMMS.size() == GameState.SECTORS.size(), "every sector has a Vale transmission")
+	for i in GameState.SECTORS.size():
+		var sec: Dictionary = GameState.SECTORS[i]
+		var ok_data := String(sec.get("biome", "")) != "" and sec.has("clear") and sec.has("tint") and sec.has("current") and sec.has("light")
+		check(ok_data, "sector %d carries biome data" % (i + 1))
+	var ids: Array = ["intro", "dawn", "sever"]
+	for i in range(1, GameState.SECTORS.size()):
+		ids.append("to_%d" % i)
+	for cid in ids:
+		var slides: Array = GameState.cutscene(cid)
+		check(slides.size() >= 2, "cutscene has slides: " + cid)
+		var ok_slides := true
+		for s in slides:
+			if not (s is Dictionary) or String(s.get("speaker", "")).is_empty() or String(s.get("text", "")).is_empty() or String(s.get("motif", "")).is_empty():
+				ok_slides = false
+		check(ok_slides, "cutscene slides are complete: " + cid)
+
+	# Codex / scanner.
+	check(InputMap.has_action("scan"), "the scanner has an input action")
+	var ok_codex := true
+	for id in GameState.CODEX:
+		var entry: Dictionary = GameState.CODEX[id]
+		if String(entry.get("title", "")).is_empty() or String(entry.get("text", "")).is_empty() or float(entry.get("res", 0.0)) <= 0.0:
+			ok_codex = false
+	check(ok_codex, "every codex entry is complete")
+	var pick := ""
+	for id in GameState.CODEX.keys():
+		if not GameState.codex_known(String(id)):
+			pick = String(id)
+			break
+	check(pick != "", "the codex has undiscovered entries")
+	if pick != "":
+		var count_before := GameState.codex_count()
+		var scan: Dictionary = GameState.scan_codex(pick)
+		check(not scan.is_empty() and bool(scan.get("new", false)), "scanning logs a new codex entry")
+		check(GameState.codex_count() == count_before + 1, "codex count rises after a scan")
+		var again: Dictionary = GameState.scan_codex(pick)
+		check(not bool(again.get("new", true)), "duplicate scans are not re-logged")
+
+	# Free-exploration mode state.
+	GameState.start_open_map()
+	check(GameState.is_open_map(), "open map mode starts")
+	check(GameState.has_save(), "open map writes a save")
+	GameState.run = {}
+	check(GameState.load_run() and GameState.is_open_map(), "open map survives a save/load")
+	GameState.start_new_run("standard", false)
+	check(not GameState.is_open_map(), "a standard dive is not open map")
+
+	# Named places.
+	check(not GameState.place_known("test_place"), "unknown place starts undiscovered")
+	check(GameState.discover_place("test_place", "TEST HOLLOW", "arch", 0), "a place can be discovered")
+	check(GameState.place_known("test_place"), "discovered place is known")
+	check(not GameState.discover_place("test_place", "TEST HOLLOW", "arch", 0), "places only discover once")
+	check(GameState.places_count() >= 1, "the place counter rises")
 
 
 func _test_world() -> void:
@@ -211,9 +303,172 @@ func _test_world() -> void:
 	check(GameState.load_run(), "run save can be loaded")
 	check(int(GameState.run.get("sector", -1)) == 2, "save restores the sector")
 
+	# Armaments.
+	var wpn: Dictionary = world.player.weapon_def()
+	check(wpn["id"] == "torpedo" and world.player.weapon_index == 0, "torpedo is the default armament")
+	var pellets: int = _count_torpedoes(world)
+	world.spawn_pellet(world.player.global_position + Vector2(60, 0), Vector2.RIGHT)
+	check(_count_torpedoes(world) == pellets + 1, "scatter pellet spawns as a projectile")
+	var lances_before: int = 0
+	for c in world.get_children():
+		if c is BeamFx:
+			lances_before += 1
+	world.fire_lance(world.player.global_position + Vector2(80, 0), Vector2.RIGHT)
+	check(_count_beams(world) == lances_before + 1, "arc lance spawns its beam visual")
+	check(world.mines.is_empty(), "no mines deployed initially")
+	world.spawn_mine(world.player.global_position + Vector2(120, 0))
+	check(world.mines.size() == 1, "deep charge deploys a mine")
+	world.spawn_mine(world.player.global_position + Vector2(160, 0))
+	world.spawn_mine(world.player.global_position + Vector2(200, 0))
+	world.spawn_mine(world.player.global_position + Vector2(240, 0))
+	world.spawn_mine(world.player.global_position + Vector2(280, 0))
+	check(world.mines.size() <= 4, "deep charges are limited to four active")
+	check(GameState.cooldown_scale() > 0.0 and GameState.cooldown_scale() <= 1.0, "weapon cycle scale stays in range")
+
+	# Biome identity.
+	check(world.biome == "shelf", "the dive starts in the sunlit shelf")
+	check(world.wreck_nodes.size() >= 1, "a derelict wreck is placed for salvage")
+	check(is_instance_valid(world.wreck_nodes[0]), "the wreck is a live node")
+	check(world.landmark_nodes.size() >= 1, "a biome landmark is placed")
+	check(world.bubble_plants.size() >= 1, "oxygen flora grows in the shelf")
+	if world.bubble_plants.size() > 0:
+		world.player.o2 = 12.0
+		world.player.global_position = world.bubble_plants[0].global_position
+		await get_tree().physics_frame
+		await get_tree().physics_frame
+		check(world.player.o2 > 12.0, "oxygen flora refills the tank")
+
+	# Lifepod shelter and scanner.
+	check(world.lifepods.size() >= 1, "a lifepod shelter is placed")
+	if world.lifepods.size() > 0:
+		world.player.global_position = world.lifepods[0].global_position + Vector2(8, 0)
+		world.player.o2 = 10.0
+		await get_tree().physics_frame
+		await get_tree().physics_frame
+		check(world.player.o2 > 10.0, "the lifepod refills oxygen")
+		world._scan_cd = 0.0
+		world.try_scan()
+		check(GameState.codex_known("lifepod"), "scanning the lifepod logs a codex entry")
+
+	# Named places and the trench chart.
+	check(InputMap.has_action("map"), "the trench chart has an input action")
+	check(world.map_screen != null, "the trench chart is created")
+	if world.landmark_nodes.size() > 0:
+		var mark = world.landmark_nodes[0]
+		check(not String(mark.place_name).is_empty(), "landmarks carry place names")
+		world.player.global_position = mark.global_position + Vector2(24, 0)
+		world._update_places()
+		check(mark.discovered, "approaching a landmark discovers it")
+		check(GameState.place_known(mark.place_id), "a discovered place is recorded")
+	world.map_screen.open()
+	check(world.map_screen.visible, "the trench chart opens")
+	world.map_screen.close()
+	check(not world.map_screen.visible, "the trench chart closes")
+
+	# Kaiju-class breacher.
+	var before_enemies: int = world.enemies.size()
+	world.spawn_kaiju(world.player.global_position + Vector2(320, 0))
+	check(world.enemies.size() == before_enemies + 1, "a kaiju-class breacher spawns")
+	if world.enemies.size() > before_enemies:
+		var kaiju_node = world.enemies[world.enemies.size() - 1]
+		check(String(kaiju_node.kind) == "kaiju", "the kaiju is a distinct species")
+		check(not kaiju_node._blocked(kaiju_node.global_position), "a kaiju is not stuck inside a wall")
+		check(not kaiju_node._sprite.flip_h, "directional predators are not mirrored")
+	var mirrored := false
+	for e in world.enemies:
+		if is_instance_valid(e) and String(e.kind) != "jelly" and e._sprite != null and e._sprite.flip_h:
+			mirrored = true
+	check(not mirrored, "predator heads align with their travel direction")
+	var nav_found := false
+	for c in world.gen.floor_cells:
+		if world.nav_dir(world.gen.world_pos(c)).length() > 0.1:
+			nav_found = true
+			break
+	check(nav_found, "the predator flow field is populated")
+
 	world.queue_free()
 	await get_tree().process_frame
 	await get_tree().process_frame
+
+
+func _count_torpedoes(w: Node) -> int:
+	var n := 0
+	for c in w.get_children():
+		if c is Torpedo:
+			n += 1
+	return n
+
+
+func _count_beams(w: Node) -> int:
+	var n := 0
+	for c in w.get_children():
+		if c is BeamFx:
+			n += 1
+	return n
+
+
+func _test_open_map() -> void:
+	GameState.start_open_map()
+	GameState.run["seed"] = 777
+	GameState.save_run()
+	var world: Node = load("res://scenes/World.tscn").instantiate()
+	add_child(world)
+	await get_tree().create_timer(0.8).timeout
+	check(world.open_map, "open map world loads")
+	check(not world.is_boss_sector(), "open map has no boss")
+	check(world.gate == null, "open map has no dive gate")
+	check(world.beacon == null, "open map has no ending beacon")
+	check(world.shard_nodes.is_empty(), "open map has no gated shards")
+	check(world.wreck_nodes.size() >= 4, "open map scatters derelicts")
+	check(world.landmark_nodes.size() >= 8, "open map holds every landmark style")
+	var named := 0
+	for m in world.landmark_nodes:
+		if not String(m.place_name).is_empty():
+			named += 1
+	check(named == world.landmark_nodes.size(), "every open-map landmark has a place name")
+	var has_city := false
+	for m in world.landmark_nodes:
+		if String(m.style) == "city":
+			has_city = true
+	check(has_city, "the sunken city appears in the open map")
+	var kaiju_count := 0
+	for e in world.enemies:
+		if is_instance_valid(e) and String(e.kind) == "kaiju":
+			kaiju_count += 1
+	check(kaiju_count >= 2, "the open map seeds kaiju breaches")
+
+	# Domain trials: Genshin-style multi-phase boss.
+	check(world.domains.size() >= 2, "the open map holds domain trials")
+	if world.domains.size() > 0:
+		var gate = world.domains[0]
+		world.start_domain(gate)
+		check(gate.active and world.boss != null, "a domain guardian spawns")
+		var b = world.boss
+		check(String(b.boss_name) == String(gate.domain_name), "the guardian carries the domain name")
+		b._state = "approach"
+		b._state_timer = 0.0
+		b.health = b.max_health * 0.69
+		await get_tree().create_timer(0.25).timeout
+		check(b.phase == 2 and b.shielded, "phase two raises the resonance shield")
+		check(b.pylons.size() >= 3, "three pylons feed the shield")
+		var hp_before: float = b.health
+		b.take_damage(100.0)
+		check(is_equal_approx(b.health, hp_before), "the shield blocks damage")
+		for p in b.pylons.duplicate():
+			if is_instance_valid(p):
+				p.take_damage(9999.0)
+		await get_tree().create_timer(0.3).timeout
+		check(not b.shielded, "breaking the pylons collapses the shield")
+		b.take_damage(999999.0)
+		await get_tree().create_timer(0.4).timeout
+		check(gate.cleared, "the domain is marked cleared")
+		check(world.boss == null, "the domain guardian is removed")
+	check(world.lifepods.size() >= 2, "open map seeds multiple shelters")
+	check(world.get_objective().contains("EXPLORE"), "open map objective is exploration")
+	world.queue_free()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	GameState.start_new_run("standard", false)
 
 
 func _test_death() -> void:
@@ -239,6 +494,21 @@ func _test_death() -> void:
 	await get_tree().process_frame
 
 
+func _test_assets() -> void:
+	var ore: Texture2D = load("res://assets/textures/ore.png")
+	check(ore != null and ore.get_width() == 216 and ore.get_height() == 24, "ore atlas holds nine silhouette variants")
+	var tiles: Texture2D = load("res://assets/textures/cave_tiles.png")
+	check(tiles != null and tiles.get_height() == 272, "cave atlas holds eight tile variants")
+	var decor: Texture2D = load("res://assets/textures/decor.png")
+	check(decor != null and decor.get_height() == 128, "decor atlas holds thirty-two props")
+	var kaiju_tex: Texture2D = load("res://assets/textures/kaiju.png")
+	check(kaiju_tex != null and kaiju_tex.get_width() == 1008 and kaiju_tex.get_height() == 72, "kaiju atlas holds three skins and three frames")
+	check(GameState.CODEX.has("kaiju") and GameState.CODEX.has("landmark_city"), "kaiju and the sunken city have codex entries")
+	check(AudioManager.MUSIC.has("kaiju"), "the doom-style kaiju track is registered")
+	check(AudioManager.MUSIC.has("domain"), "the orchestral domain track is registered")
+	check(GameState.CODEX.has("domain_guardian"), "the domain guardian has a codex entry")
+
+
 func _test_audio() -> void:
 	check(ResourceLoader.exists("res://assets/audio/underwater_loop.ogg"), "ambient loop asset imports")
 	for key in AudioManager.SFX:
@@ -257,7 +527,7 @@ func _test_audio() -> void:
 func _test_boss_and_victory() -> void:
 	if GameState.run.is_empty():
 		GameState.start_new_run()
-	GameState.run["sector"] = 4
+	GameState.run["sector"] = GameState.SECTORS.size() - 1
 	GameState.run["seed"] = 909
 	GameState.run["resources"] = {"ferrite": 50, "crystal": 50, "bio": 50}
 	GameState.run["upgrades"] = {"hull": 1, "o2": 1, "battery": 1, "damage": 2, "engine": 1, "lamp": 1}

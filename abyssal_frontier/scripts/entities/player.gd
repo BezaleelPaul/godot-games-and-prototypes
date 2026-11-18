@@ -27,13 +27,18 @@ var aim_dir := Vector2.RIGHT
 var aim_world := Vector2.ZERO
 var invuln := 0.0
 var fire_cooldown := 0.0
+var fire_cooldown_max := 0.44
 var sonar_cooldown := 0.0
 var damage_flash := 0.0
 var speed_mult := 1.0
+var weapon_index := 0
 var light_mult := 1.0
 var light_radius := 1.0
+var current := Vector2.ZERO
 var depth := 0.0
 var sonar_charge := 0.0
+var shield_active := false
+var shield_timer := 0.0
 var _time := 0.0
 var _alarm_timer := 0.0
 var _thrust := 0.0
@@ -58,6 +63,10 @@ func _ready() -> void:
 	battery = max_battery
 	speed_mult = GameState.speed_mult()
 	light_mult = GameState.light_mult()
+	fire_cooldown_max = GameState.fire_cooldown()
+	if GameState.boon_level("aegis") > 0:
+		shield_active = true
+		shield_timer = GameState.shield_interval()
 
 	var shape := CollisionShape2D.new()
 	var circle := CircleShape2D.new()
@@ -109,6 +118,12 @@ func _ready() -> void:
 	aim_world = global_position + Vector2.RIGHT * 100.0
 
 
+## Re-apply the light sprite scale after the world sets the biome light multiplier.
+func refresh_light() -> void:
+	if _glow:
+		_glow.scale = Vector2(5.2, 5.2) * light_mult
+
+
 func _physics_process(delta: float) -> void:
 	_time += delta
 	if not alive:
@@ -127,15 +142,18 @@ func _physics_process(delta: float) -> void:
 
 	boosting = Input.is_action_pressed("boost") and battery > 2.0 and input_dir.length() > 0.1 and alive
 	if boosting:
-		battery = maxf(0.0, battery - BOOST_DRAIN * delta)
+		battery = maxf(0.0, battery - BOOST_DRAIN * GameState.boost_drain_mult() * delta)
 		if _thrust < 0.1:
 			AudioManager.play_sfx("boost", -12.0, 0.9, 0.04)
-	var target_speed := BASE_SPEED * speed_mult * (BOOST_MULT if boosting else 1.0)
+	var target_speed := BASE_SPEED * speed_mult * (GameState.boost_mult() if boosting else 1.0)
 	var target_vel := input_dir * target_speed
 	if input_dir.length() > 0.05:
 		velocity = velocity.move_toward(target_vel, ACCEL * delta)
 	else:
 		velocity = velocity.move_toward(Vector2.ZERO, FRICTION * delta)
+	# Biome current pushes the hull.
+	if current.length() > 0.01:
+		velocity += current * delta
 	# Water resistance.
 	velocity = velocity.limit_length(target_speed * 1.08)
 	_move_with_walls(delta)
@@ -156,7 +174,7 @@ func _physics_process(delta: float) -> void:
 		modulate.a = (0.55 + 0.45 * absf(sin(_time * 24.0))) if invuln > 0.0 else 1.0
 
 	# Survival systems.
-	var o2_drain := 0.90 + float(world.depth_factor if world else 0.0) * 0.20
+	var o2_drain := (0.90 + float(world.depth_factor if world else 0.0) * 0.20) * GameState.o2_drain_mult()
 	o2 = maxf(0.0, o2 - o2_drain * delta)
 	var drain := 0.0
 	if lights_on:
@@ -164,11 +182,19 @@ func _physics_process(delta: float) -> void:
 	if battery > 0.0:
 		battery = maxf(0.0, battery - drain * delta)
 	if not boosting:
-		battery = minf(max_battery, battery + 1.5 * delta)
+		battery = minf(max_battery, battery + GameState.battery_regen() * delta)
 	if battery <= 0.0 and lights_on:
 		lights_on = false
 		if world:
 			world.notify("POWER DEPLETED — FLOODLIGHTS OFFLINE", UI.RED)
+	# Resonance aegis recharges one absorbing layer at a time.
+	if GameState.boon_level("aegis") > 0:
+		if not shield_active:
+			shield_timer = maxf(0.0, shield_timer - delta)
+			if shield_timer <= 0.0:
+				shield_active = true
+				if world:
+					world.spawn_ring(global_position, Color(0.7, 0.6, 1.0), 22.0, 70.0, 0.45, 2.0)
 	if o2 <= 0.0:
 		hull = maxf(0.0, hull - 5.2 * delta)
 		damage_flash = maxf(damage_flash, 0.25)
@@ -190,6 +216,8 @@ func _physics_process(delta: float) -> void:
 	# Gameplay inputs.
 	if Input.is_action_just_pressed("fire"):
 		_fire()
+	if Input.is_action_just_pressed("weapon_cycle"):
+		cycle_weapon()
 	if Input.is_action_just_pressed("sonar"):
 		_use_sonar()
 	if Input.is_action_just_pressed("toggle_light"):
@@ -247,30 +275,99 @@ func _update_aim() -> void:
 	aim_world = global_position + aim_dir * 260.0
 
 
+## Armaments cycled with TAB / LB. All scale off the torpedo damage line,
+## so evolution stacks apply to every weapon.
+const WEAPONS := [
+	{"id": "torpedo", "name": "TORPEDO", "cost": 4.0, "cooldown": 0.44},
+	{"id": "scatter", "name": "SCATTER BURST", "cost": 7.0, "cooldown": 0.78},
+	{"id": "lance", "name": "ARC LANCE", "cost": 16.0, "cooldown": 2.2},
+	{"id": "mine", "name": "DEEP CHARGE", "cost": 10.0, "cooldown": 1.25},
+]
+
+func weapon_def() -> Dictionary:
+	return WEAPONS[weapon_index]
+
+
+func weapon_id() -> String:
+	return String(WEAPONS[weapon_index]["id"])
+
+
+func weapon_name() -> String:
+	return String(WEAPONS[weapon_index]["name"])
+
+
+func weapon_cost() -> float:
+	return float(WEAPONS[weapon_index]["cost"])
+
+
+func cycle_weapon() -> void:
+	weapon_index = (weapon_index + 1) % WEAPONS.size()
+	fire_cooldown_max = float(weapon_def()["cooldown"]) * GameState.cooldown_scale()
+	fire_cooldown = minf(fire_cooldown, fire_cooldown_max)
+	AudioManager.play_sfx("click", -6.0, 1.15)
+	if world:
+		world.notify("ARMAMENT // " + weapon_name(), UI.CYAN, 1.5)
+	queue_redraw()
+
+
 func _fire() -> void:
-	if fire_cooldown > 0.0 or battery < 4.0 or not alive:
+	if fire_cooldown > 0.0 or not alive or world == null:
 		return
-	if world == null:
+	var w := weapon_def()
+	var cost := float(w["cost"])
+	if battery < cost:
+		if world:
+			world.notify("INSUFFICIENT POWER FOR " + weapon_name(), UI.AMBER, 1.4)
 		return
-	fire_cooldown = 0.44
-	battery = maxf(0.0, battery - 4.0)
+	fire_cooldown_max = float(w["cooldown"]) * GameState.cooldown_scale()
+	fire_cooldown = fire_cooldown_max
+	battery = maxf(0.0, battery - cost)
 	GameState.run["stats"]["shots"] = int(GameState.run.get("stats", {}).get("shots", 0)) + 1
 	var muzzle := global_position + aim_dir * 30.0
-	world.spawn_torpedo(muzzle, aim_dir)
-	world.spawn_muzzle(muzzle, aim_dir)
-	world.add_trauma(0.10)
-	AudioManager.play_sfx("fire", -7.0, 1.0, 0.07)
+	match w["id"]:
+		"scatter":
+			for i in 7:
+				var dir := aim_dir.rotated(deg_to_rad(lerpf(-15.0, 15.0, float(i) / 6.0)))
+				world.spawn_pellet(global_position + dir * 26.0, dir)
+			world.spawn_muzzle(muzzle, aim_dir)
+			world.add_trauma(0.16)
+			AudioManager.play_sfx("fire", -9.0, 1.35, 0.07)
+		"lance":
+			world.fire_lance(global_position + aim_dir * 26.0, aim_dir)
+			world.add_trauma(0.34)
+			AudioManager.play_sfx("fire", -3.0, 0.62, 0.09)
+			AudioManager.play_sfx("explosion", -14.0, 1.8, 0.05)
+		"mine":
+			world.spawn_mine(global_position - aim_dir * 26.0)
+			AudioManager.play_sfx("interact", -6.0, 0.8, 0.06)
+		_:
+			var count := GameState.multishot_count()
+			var spread := deg_to_rad(8.0)
+			var first_muzzle := Vector2.ZERO
+			for i in count:
+				var offset := 0.0
+				if count > 1:
+					offset = (float(i) - float(count - 1) * 0.5) * spread
+				var dir := aim_dir.rotated(offset)
+				var mz := global_position + dir * 30.0
+				if i == 0:
+					first_muzzle = mz
+				world.spawn_torpedo(mz, dir)
+			world.spawn_muzzle(first_muzzle, aim_dir)
+			world.add_trauma(0.10)
+			AudioManager.play_sfx("fire", -7.0, 1.0, 0.07)
 	fired.emit()
 	queue_redraw()
 
 
 func _use_sonar() -> void:
-	if sonar_cooldown > 0.0 or battery < 20.0 or not alive:
-		if sonar_cooldown <= 0.0 and battery < 20.0 and world:
+	var cost := GameState.sonar_cost()
+	if sonar_cooldown > 0.0 or battery < cost or not alive:
+		if sonar_cooldown <= 0.0 and battery < cost and world:
 			world.notify("INSUFFICIENT POWER FOR SONAR", UI.AMBER)
 		return
 	sonar_cooldown = 8.0
-	battery = maxf(0.0, battery - 20.0)
+	battery = maxf(0.0, battery - cost)
 	sonar_charge = 1.0
 	if world:
 		world.sonar_pulse(global_position)
@@ -293,17 +390,28 @@ func _toggle_lights() -> void:
 func take_damage(amount: float, source_pos := Vector2.ZERO) -> void:
 	if not alive or invuln > 0.0 or amount <= 0.0:
 		return
-	hull = maxf(0.0, hull - amount)
+	if shield_active:
+		shield_active = false
+		shield_timer = GameState.shield_interval()
+		invuln = 0.85
+		AudioManager.play_sfx("upgrade", -8.0, 1.2)
+		if world:
+			world.spawn_ring(global_position, Color(0.72, 0.62, 1.0), 18.0, 110.0, 0.5, 3.0)
+			world.spawn_impact(global_position, Color(0.72, 0.62, 1.0), 8)
+			world.notify("RESONANCE AEGIS ABSORBED THE IMPACT", UI.VIOLET, 1.6)
+		return
+	var actual := amount * (1.0 - GameState.damage_reduction())
+	hull = maxf(0.0, hull - actual)
 	invuln = 0.85
 	damage_flash = 1.0
 	AudioManager.play_sfx("damage", -3.0, 1.0, 0.06)
 	if world:
 		world.add_trauma(0.45)
 		world.spawn_impact(global_position, Color(1.0, 0.45, 0.35))
-		world.on_player_hurt(amount)
+		world.on_player_hurt(actual)
 		if source_pos != Vector2.ZERO:
 			velocity += (global_position - source_pos).normalized() * 150.0
-	damaged.emit(amount)
+	damaged.emit(actual)
 	if hull <= 0.0:
 		_die()
 
@@ -392,3 +500,8 @@ func _draw() -> void:
 	# Invulnerability shimmer.
 	if invuln > 0.0:
 		draw_arc(bob, 24.0, 0, TAU, 20, Color(1.0, 1.0, 1.0, 0.22), 1.0, true)
+	# Resonance aegis.
+	if shield_active:
+		var pulse := 0.45 + 0.25 * sin(_time * 4.0)
+		draw_arc(bob, 30.0, 0, TAU, 28, Color(0.72, 0.62, 1.0, pulse), 2.0, true)
+		draw_arc(bob, 34.0, 0, TAU, 28, Color(0.72, 0.62, 1.0, pulse * 0.35), 4.0, true)

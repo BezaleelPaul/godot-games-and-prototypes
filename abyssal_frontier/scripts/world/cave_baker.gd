@@ -49,7 +49,7 @@ func bake(gen: LevelGenerator, info: Dictionary) -> Node2D:
 		for x in gen.width:
 			var px := (x + MARGIN) * TILE
 			var py := (y + MARGIN) * TILE
-			var variant := (x * 7 + y * 13 + gen.sector * 3) % 4
+			var variant := (x * 7 + y * 13 + gen.sector * 3) % 8
 			if gen.is_wall(x, y):
 				var mask := 0
 				if gen.is_floor(x, y - 1): mask |= 1
@@ -63,7 +63,7 @@ func bake(gen: LevelGenerator, info: Dictionary) -> Node2D:
 				if gen.is_wall(x + 1, y): fmask |= 2
 				if gen.is_wall(x, y + 1): fmask |= 4
 				if gen.is_wall(x - 1, y): fmask |= 8
-				img.blit_rect(_atlas, Rect2i(fmask * TILE, (4 + variant) * TILE, TILE, TILE), Vector2i(px, py))
+				img.blit_rect(_atlas, Rect2i(fmask * TILE, (8 + variant) * TILE, TILE, TILE), Vector2i(px, py))
 
 	_bake_patches(img)
 	_bake_flora(gen, info, img)
@@ -123,65 +123,89 @@ func _bake_flora(gen: LevelGenerator, info: Dictionary, img: Image) -> void:
 			var cell_px := (x + MARGIN) * TILE
 			var cell_py := (y + MARGIN) * TILE
 
-			# Wall-hugging growth.
-			if wall_neighbors > 0 and roll < 0.22 * flora_density:
-				var kind := _pick_flora(gen.sector)
-				_blit_decor(img, kind, cell_px + rng.randi_range(-5, 7), cell_py + rng.randi_range(-12, 4))
+			# Wall-hugging growth — sparse, so the trench can breathe.
+			if wall_neighbors > 0 and roll < 0.105 * flora_density:
+				var kind := _pick_flora(String(gen.sector_data.get("biome", "trench")))
+				_blit_decor(img, kind, cell_px + rng.randi_range(-5, 7), cell_py + rng.randi_range(-10, 4))
 				_blit_glow(img, cell_px + 8, cell_py - 2, kind)
 				continue
 			# Sparse floor debris.
-			if roll < 0.045 * flora_density:
+			if roll < 0.022 * flora_density:
 				var debris: int = [10, 11, 14, 15][rng.randi_range(0, 3)]
 				_blit_decor(img, debris, cell_px - 4, cell_py + 4)
-			elif roll < 0.060 * flora_density:
+			elif roll < 0.030 * flora_density:
 				_blit_decor(img, 8, cell_px - 4, cell_py + 2)  # bones
-			elif roll < 0.074 * flora_density:
+			elif roll < 0.037 * flora_density:
 				_blit_decor(img, 9, cell_px - 4, cell_py + 2)  # lava crack
 			# A few clusters of eggs near vents.
-			if gen.is_wall(x + 1, y) and gen.is_wall(x, y + 1) and rng.randf() < 0.02:
+			if gen.is_wall(x + 1, y) and gen.is_wall(x, y + 1) and rng.randf() < 0.010:
 				_blit_decor(img, 15, cell_px - 3, cell_py + 2)
 
 
 func _bake_lava(gen: LevelGenerator, img: Image) -> void:
-	if gen.sector != 2 and gen.sector != 4:
+	var biome := String(gen.sector_data.get("biome", "trench"))
+	if biome != "rift" and biome != "core" and biome != "river":
 		return
+	var chance := 0.030 if biome == "core" else (0.014 if biome == "rift" else 0.006)
 	for y in gen.height:
 		for x in gen.width:
 			if not gen.is_floor(x, y):
 				continue
-			if rng.randf() < (0.030 if gen.sector == 4 else 0.012):
+			if rng.randf() < chance:
 				_blit_decor(img, 9, (x + MARGIN) * TILE - 4, (y + MARGIN) * TILE + 2)
 
 
-func _pick_flora(sector: int) -> int:
+func _pick_flora(biome: String) -> int:
 	var roll := rng.randf()
-	match sector:
-		0:
-			return 0 if roll < 0.6 else (2 if roll < 0.8 else 4)
-		1:
-			return 0 if roll < 0.3 else (1 if roll < 0.55 else (5 if roll < 0.75 else 6))
-		2:
-			return 0 if roll < 0.35 else (2 if roll < 0.6 else (5 if roll < 0.8 else 6))
-		3:
-			return 4 if roll < 0.4 else (5 if roll < 0.62 else (6 if roll < 0.85 else 1))
+	match biome:
+		"shelf":
+			return 0 if roll < 0.4 else (16 if roll < 0.58 else (17 if roll < 0.72 else (20 if roll < 0.86 else 22)))
+		"kelp":
+			return 0 if roll < 0.22 else (1 if roll < 0.38 else (19 if roll < 0.56 else (22 if roll < 0.74 else (16 if roll < 0.88 else 27))))
+		"reef":
+			return 4 if roll < 0.24 else (5 if roll < 0.42 else (17 if roll < 0.58 else (18 if roll < 0.72 else (23 if roll < 0.86 else 26))))
+		"trench":
+			return 2 if roll < 0.28 else (3 if roll < 0.46 else (7 if roll < 0.6 else (20 if roll < 0.74 else (24 if roll < 0.88 else 10))))
+		"rift":
+			return 7 if roll < 0.3 else (10 if roll < 0.48 else (23 if roll < 0.64 else (26 if roll < 0.8 else 2)))
+		"river":
+			return 11 if roll < 0.26 else (20 if roll < 0.44 else (21 if roll < 0.6 else (22 if roll < 0.76 else (24 if roll < 0.9 else 29))))
+		"void":
+			return 3 if roll < 0.3 else (6 if roll < 0.5 else (18 if roll < 0.66 else (27 if roll < 0.82 else 31)))
+		"crystal":
+			return 3 if roll < 0.26 else (6 if roll < 0.44 else (21 if roll < 0.6 else (26 if roll < 0.76 else (30 if roll < 0.9 else 5))))
+		"core":
+			return 6 if roll < 0.34 else (9 if roll < 0.5 else (23 if roll < 0.66 else (26 if roll < 0.82 else 3)))
+		"open":
+			var pool := [0, 1, 4, 5, 6, 11, 16, 17, 18, 19, 20, 21, 22, 23, 24, 26, 27, 29, 30, 31]
+			return pool[rng.randi_range(0, pool.size() - 1)]
 		_:
-			return 6 if roll < 0.55 else (4 if roll < 0.8 else 3)
+			return 0 if roll < 0.35 else (2 if roll < 0.6 else (5 if roll < 0.8 else 6))
 
 
 func _blit_decor(img: Image, index: int, dx: int, dy: int) -> void:
+	# Same prop, different face: random mirroring and a small size variation.
 	var src := Rect2i((index % 8) * 32, (index / 8) * 32, 32, 32)
+	var cell := _decor.get_region(src)
+	if rng.randf() < 0.42:
+		cell.flip_x()
+	if rng.randf() < 0.38:
+		var s := 24 if rng.randf() < 0.5 else 28
+		cell.resize(s, s, Image.INTERPOLATE_NEAREST)
+	var cw := cell.get_width()
+	var ch := cell.get_height()
 	var dst := Vector2i(
-		clampi(dx, 0, img.get_width() - 32),
-		clampi(dy, 0, img.get_height() - 32)
+		clampi(dx + (32 - cw) / 2, 0, img.get_width() - cw),
+		clampi(dy + 32 - ch, 0, img.get_height() - ch)
 	)
-	img.blend_rect(_decor, src, dst)
+	img.blend_rect(cell, Rect2i(0, 0, cw, ch), dst)
 
 
 func _blit_glow(img: Image, cx: int, cy: int, flora_kind: int) -> void:
-	var glow_index := 13 if flora_kind >= 4 and flora_kind <= 6 else 12
-	if flora_kind >= 2 and flora_kind <= 3:
-		glow_index = 12
-	if rng.randf() < 0.45:
+	var glow_index := 12
+	if flora_kind in [4, 5, 6, 17, 21, 23, 26]:
+		glow_index = 13
+	if rng.randf() < 0.70:
 		return
 	var src := Rect2i((glow_index % 8) * 32, (glow_index / 8) * 32, 32, 32)
 	var dst := Vector2i(

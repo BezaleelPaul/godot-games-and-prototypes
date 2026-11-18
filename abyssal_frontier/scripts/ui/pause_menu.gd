@@ -12,6 +12,7 @@ var _help: HowToPlayPanel
 var _settings_host: Control
 var _help_host: Control
 var _summary: Label
+var _restart_button: Button
 
 
 func _ready() -> void:
@@ -65,6 +66,7 @@ func _build() -> void:
 	var restart := UI.button("RESTART SECTOR", UI.AMBER, 400, 40, 18)
 	restart.pressed.connect(func(): restart_requested.emit())
 	v.add_child(restart)
+	_restart_button = restart
 	var menu := UI.button("SAVE & RETURN TO SURFACE", UI.MUTED, 400, 40, 18)
 	menu.pressed.connect(func(): menu_requested.emit())
 	v.add_child(menu)
@@ -112,9 +114,16 @@ func open() -> void:
 	if world:
 		depth = "%d M" % int(world.current_depth)
 		sector = String(world.info.get("name", ""))
-	_summary.text = "SECTOR  %s\nDEPTH  %s\nCARGO  %d\nTIME  %s" % [
-		sector, depth, GameState.total_cargo(), GameState.format_time(float(GameState.run.get("stats", {}).get("time", 0.0)))
+	_summary.text = "SECTOR  %s\nDEPTH  %s\nCARGO  %d\nSURGE  %02d     EVOLUTIONS  %d\nTIME  %s" % [
+		sector, depth, GameState.total_cargo(), GameState.tier(), GameState.boon_total(),
+		GameState.format_time(float(GameState.run.get("stats", {}).get("time", 0.0)))
 	]
+	if GameState.is_iron_dive():
+		_restart_button.disabled = true
+		_restart_button.text = "RESTART LOCKED // IRON DIVE"
+	else:
+		_restart_button.disabled = false
+		_restart_button.text = "RESTART SECTOR"
 	_settings_host.visible = false
 	_help_host.visible = false
 	var first := _find_button()

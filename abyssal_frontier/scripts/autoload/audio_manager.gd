@@ -5,7 +5,10 @@ const MUSIC := {
 	"menu": "res://assets/audio/ambient_menu.ogg",
 	"dive": "res://assets/audio/ambient_dive.ogg",
 	"boss": "res://assets/audio/music_boss.ogg",
+	"kaiju": "res://assets/audio/music_kaiju.ogg",
+	"domain": "res://assets/audio/music_domain.ogg",
 	"victory": "res://assets/audio/music_victory.ogg",
+	"story": "res://assets/audio/music_story.ogg",
 }
 
 const SFX := {

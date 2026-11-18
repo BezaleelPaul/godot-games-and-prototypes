@@ -10,12 +10,15 @@ var root: Control
 var bar_hull: StatBar
 var bar_o2: StatBar
 var bar_power: StatBar
+var bar_xp: StatBar
+var boon_label: Label
 var cd_torpedo: CooldownBar
 var cd_sonar: CooldownBar
 var depth_gauge: DepthGauge
 var depth_big: Label
 var sector_code: Label
 var sector_name: Label
+var sector_trait: Label
 var objective_panel: PanelContainer
 var objective_label: Label
 var progress_label: Label
@@ -28,8 +31,15 @@ var reticle: Reticle
 var vignette: HudVignette
 var prompt_panel: PanelContainer
 var prompt_label: Label
+var location_panel: PanelContainer
+var location_name: Label
+var location_sub: Label
+var _loc_tween: Tween
 var hint_panel: PanelContainer
 var hint_label: Label
+var comms_panel: PanelContainer
+var comms_speaker: Label
+var comms_text: Label
 var toast_box: VBoxContainer
 var boss_root: VBoxContainer
 var boss_bar: ProgressBar
@@ -41,6 +51,7 @@ var intro_name: Label
 var intro_brief: Label
 var _intro_tween: Tween
 var _hint_tween: Tween
+var _comms_tween: Tween
 var _last_depth := -1
 var _toast_count := 0
 var _fps_label: Label
@@ -68,6 +79,7 @@ func bind(world_ref) -> void:
 	vignette.player = player
 	sector_code.text = String(world.info.get("code", "SECTOR 01"))
 	sector_name.text = String(world.info.get("name", ""))
+	sector_trait.text = String(world.info.get("trait", ""))
 	depth_gauge.max_depth = float(world.info.get("depth_end", 1200.0)) - float(world.info.get("depth_start", 0.0))
 	objective_label.text = world.get_objective()
 	progress_label.text = world.get_progress()
@@ -115,6 +127,15 @@ func _build() -> void:
 	bar_power.icon = _icon(2)
 	bar_power.low_threshold = 15.0
 	sv.add_child(bar_power)
+	bar_xp = StatBar.new()
+	bar_xp.title = "RESONANCE"
+	bar_xp.bar_color = UI.VIOLET
+	bar_xp.low_threshold = -1.0
+	sv.add_child(bar_xp)
+	boon_label = UI.label("EVOLUTIONS  //  NONE YET", 10, Color(0.55, 0.58, 0.75), UI.BODY_BOLD)
+	boon_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	boon_label.custom_minimum_size = Vector2(258, 0)
+	sv.add_child(boon_label)
 
 	# Top-center objective.
 	var obj_panel := _hud_panel(UI.AMBER)
@@ -151,6 +172,9 @@ func _build() -> void:
 	sector_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	sector_name.custom_minimum_size = Vector2(200, 0)
 	dv.add_child(sector_name)
+	sector_trait = UI.label("", 10, Color(0.45, 0.64, 0.68), UI.BODY_BOLD)
+	sector_trait.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	dv.add_child(sector_trait)
 
 	# Boss health.
 	boss_root = UI.vbox(2)
@@ -232,17 +256,26 @@ func _build() -> void:
 	mv.add_child(minimap)
 
 	# Bottom-center weapon status.
+	var cd_wrap := UI.vbox(3)
+	cd_wrap.custom_minimum_size = Vector2(402, 0)
+	root.add_child(cd_wrap)
+	cd_wrap.name = "CooldownBox"
+	var cd_head := UI.hbox(8)
+	cd_head.add_child(UI.label("ARMAMENT", 11, Color(0.55, 0.8, 0.82), UI.BODY_BOLD))
+	var cd_flex := Control.new()
+	cd_flex.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cd_head.add_child(cd_flex)
+	cd_head.add_child(UI.label("TAB // CYCLE", 10, Color(0.45, 0.65, 0.67), UI.BODY_BOLD))
+	cd_wrap.add_child(cd_head)
 	var cd_box := UI.hbox(22)
-	cd_box.custom_minimum_size = Vector2(360, 0)
-	root.add_child(cd_box)
-	cd_box.name = "CooldownBox"
+	cd_wrap.add_child(cd_box)
 	cd_torpedo = CooldownBar.new()
 	cd_torpedo.title = "TORPEDO"
-	cd_torpedo.custom_minimum_size = Vector2(168, 26)
+	cd_torpedo.custom_minimum_size = Vector2(190, 26)
 	cd_box.add_child(cd_torpedo)
 	cd_sonar = CooldownBar.new()
 	cd_sonar.title = "SONAR"
-	cd_sonar.custom_minimum_size = Vector2(168, 26)
+	cd_sonar.custom_minimum_size = Vector2(190, 26)
 	cd_box.add_child(cd_sonar)
 
 	# Prompt + hint.
@@ -256,6 +289,22 @@ func _build() -> void:
 	prompt_label = UI.label("DOCK", 15, UI.WHITE, UI.BODY_BOLD)
 	ph.add_child(prompt_label)
 
+	# GTA-style "now entering" location banner.
+	location_panel = PanelContainer.new()
+	location_panel.add_theme_stylebox_override("panel", UI.stylebox(Color(0.01, 0.035, 0.045, 0.94), Color(UI.CYAN.r, UI.CYAN.g, UI.CYAN.b, 0.55), 1, 4))
+	location_panel.custom_minimum_size = Vector2(430, 0)
+	location_panel.visible = false
+	root.add_child(location_panel)
+	var lv := UI.vbox(0)
+	lv.alignment = BoxContainer.ALIGNMENT_CENTER
+	location_panel.add_child(lv)
+	location_name = UI.title("", 28, UI.WHITE)
+	location_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lv.add_child(location_name)
+	location_sub = UI.label("", 11, UI.CYAN, UI.BODY_BOLD)
+	location_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lv.add_child(location_sub)
+
 	hint_panel = PanelContainer.new()
 	hint_panel.add_theme_stylebox_override("panel", UI.stylebox(Color(0.01, 0.04, 0.05, 0.82), Color(0.2, 0.5, 0.52, 0.40), 1, 3))
 	hint_panel.visible = false
@@ -265,6 +314,27 @@ func _build() -> void:
 	hint_label.custom_minimum_size = Vector2(480, 0)
 	hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint_panel.add_child(hint_label)
+
+	# Story radio traffic.
+	comms_panel = PanelContainer.new()
+	var comms_sb := UI.stylebox(Color(0.012, 0.02, 0.055, 0.88), Color(UI.VIOLET.r, UI.VIOLET.g, UI.VIOLET.b, 0.45), 1, 3)
+	comms_sb.border_width_left = 3
+	comms_sb.content_margin_left = 14
+	comms_sb.content_margin_right = 16
+	comms_sb.content_margin_top = 8
+	comms_sb.content_margin_bottom = 8
+	comms_panel.add_theme_stylebox_override("panel", comms_sb)
+	comms_panel.visible = false
+	comms_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(comms_panel)
+	var cvbox := UI.vbox(2)
+	comms_panel.add_child(cvbox)
+	comms_speaker = UI.label("HALCYON // DR. IMARA VALE", 10, UI.VIOLET, UI.BODY_BOLD)
+	cvbox.add_child(comms_speaker)
+	comms_text = UI.body("", 15, Color(0.74, 0.82, 0.92))
+	comms_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	comms_text.custom_minimum_size = Vector2(720, 0)
+	cvbox.add_child(comms_text)
 
 	# Notifications.
 	toast_box = UI.vbox(6)
@@ -341,12 +411,13 @@ func _on_viewport_resize() -> void:
 		dp.position = Vector2(w - dp.custom_minimum_size.x - 22, 18)
 	var cb: Control = root.get_node_or_null("CooldownBox")
 	if cb:
-		cb.position = Vector2((w - cb.custom_minimum_size.x) * 0.5, h - 52)
+		cb.position = Vector2((w - cb.custom_minimum_size.x) * 0.5, h - 58)
 		cargo_panel.position = Vector2(22, h - cargo_panel.get_combined_minimum_size().y - 22)
 		map_panel_position(w, h)
 		prompt_panel.position = Vector2((w - 340) * 0.5, h - 100)
 		hint_panel.position = Vector2((w - 500) * 0.5, h - 152)
-		toast_box.position = Vector2(22, 178)
+		comms_panel.position = Vector2((w - 760) * 0.5, h - 232)
+		toast_box.position = Vector2(22, 214)
 		boss_root.position = Vector2((w - 520) * 0.5, h - 154)
 
 
@@ -362,9 +433,19 @@ func _process(delta: float) -> void:
 	bar_hull.set_values(player.hull, player.max_hull)
 	bar_o2.set_values(player.o2, player.max_o2)
 	bar_power.set_values(player.battery, player.max_battery)
-	cd_torpedo.set_state(1.0 - clampf(player.fire_cooldown / 0.44, 0.0, 1.0),
-		"READY" if player.fire_cooldown <= 0.0 and player.battery >= 4.0 else ("NO POWER" if player.battery < 4.0 else "%.1fs" % player.fire_cooldown),
-		UI.CYAN if player.fire_cooldown <= 0.0 and player.battery >= 4.0 else UI.AMBER)
+	if not GameState.run.is_empty():
+		bar_xp.set_values(GameState.xp(), GameState.xp_next(),
+			"SURGE %02d  //  %d%%" % [GameState.tier(), int(GameState.xp_ratio() * 100.0)])
+		boon_label.text = "EVOLUTIONS  //  " + GameState.boon_summary(3)
+	var weapon_cd_max: float = maxf(0.05, player.fire_cooldown_max)
+	var weapon_ready := player.fire_cooldown <= 0.0 and player.battery >= player.weapon_cost()
+	var weapon_color: Color = {
+		"torpedo": UI.CYAN, "scatter": UI.AMBER, "lance": UI.VIOLET, "mine": UI.RED,
+	}.get(player.weapon_id(), UI.CYAN)
+	cd_torpedo.title = player.weapon_name()
+	cd_torpedo.set_state(1.0 - clampf(player.fire_cooldown / weapon_cd_max, 0.0, 1.0),
+		"READY" if weapon_ready else ("NO POWER" if player.battery < player.weapon_cost() else "%.1fs" % player.fire_cooldown),
+		weapon_color if weapon_ready else UI.AMBER)
 	cd_sonar.set_state(1.0 - clampf(player.sonar_cooldown / 8.0, 0.0, 1.0),
 		"READY" if player.sonar_cooldown <= 0.0 else "%.1fs" % player.sonar_cooldown,
 		UI.VIOLET if player.sonar_cooldown <= 0.0 else UI.MUTED)
@@ -410,6 +491,27 @@ func set_prompt(text: String) -> void:
 	prompt_label.text = text
 
 
+func show_location(place: String, sub: String) -> void:
+	if location_panel == null:
+		return
+	location_name.text = place
+	location_sub.text = sub
+	location_panel.visible = true
+	location_panel.modulate.a = 0.0
+	location_panel.scale = Vector2(0.96, 0.96)
+	var w := get_viewport().get_visible_rect().size.x
+	location_panel.position = Vector2((w - 430) * 0.5, 112)
+	location_panel.pivot_offset = Vector2(215, 0)
+	if _loc_tween and _loc_tween.is_valid():
+		_loc_tween.kill()
+	_loc_tween = create_tween()
+	_loc_tween.tween_property(location_panel, "modulate:a", 1.0, 0.3)
+	_loc_tween.parallel().tween_property(location_panel, "scale", Vector2.ONE, 0.3)
+	_loc_tween.tween_interval(2.4)
+	_loc_tween.tween_property(location_panel, "modulate:a", 0.0, 0.6)
+	_loc_tween.tween_callback(func(): location_panel.visible = false)
+
+
 func show_hint(text: String, duration := 4.0) -> void:
 	hint_label.text = text
 	hint_panel.visible = true
@@ -421,6 +523,20 @@ func show_hint(text: String, duration := 4.0) -> void:
 	_hint_tween.tween_interval(maxf(0.5, duration))
 	_hint_tween.tween_property(hint_panel, "modulate:a", 0.0, 0.5)
 	_hint_tween.tween_callback(func(): hint_panel.visible = false)
+
+
+func show_comms(speaker: String, text: String, duration := 7.0) -> void:
+	comms_speaker.text = speaker.to_upper()
+	comms_text.text = text
+	comms_panel.visible = true
+	comms_panel.modulate.a = 0.0
+	if _comms_tween and _comms_tween.is_valid():
+		_comms_tween.kill()
+	_comms_tween = create_tween()
+	_comms_tween.tween_property(comms_panel, "modulate:a", 1.0, 0.35)
+	_comms_tween.tween_interval(maxf(1.0, duration))
+	_comms_tween.tween_property(comms_panel, "modulate:a", 0.0, 0.6)
+	_comms_tween.tween_callback(func(): comms_panel.visible = false)
 
 
 func notify(text: String, color := UI.CYAN, duration := 2.8) -> void:

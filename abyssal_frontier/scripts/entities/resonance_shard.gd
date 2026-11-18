@@ -22,11 +22,12 @@ func _ready() -> void:
 	circle.radius = 30.0
 	shape.shape = circle
 	add_child(shape)
+	_time = randf() * TAU
 	_sprite = Sprite2D.new()
 	_sprite.texture = TEX
 	_sprite.hframes = 4
 	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	_sprite.scale = Vector2(2.0, 2.0)
+	_sprite.scale = Vector2.ONE * randf_range(1.9, 2.1)
 	_sprite.show_behind_parent = true
 	_sprite.material = Fx.unshaded()
 	add_child(_sprite)

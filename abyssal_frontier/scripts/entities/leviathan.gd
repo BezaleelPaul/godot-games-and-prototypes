@@ -12,6 +12,7 @@ var phase := 1
 var active := false
 var dead := false
 var weak := false
+var cinematic := true
 var state := "dormant"
 var _state_timer := 0.0
 var _attack_cd := 3.0
@@ -194,7 +195,7 @@ func _physics_process(delta: float) -> void:
 	# Contact.
 	if dist < 66.0 and _touch_cd <= 0.0:
 		_touch_cd = 1.0
-		var dmg := 24.0 if state == "charge" else 16.0
+		var dmg := (24.0 if state == "charge" else 16.0) * GameState.enemy_damage_mult()
 		player.take_damage(dmg, global_position)
 		if world:
 			world.add_trauma(0.6)
@@ -250,7 +251,7 @@ func _fire_volley() -> void:
 		var dir := Vector2(cos(ang), sin(ang))
 		if randf() < 0.35:
 			dir += _facing * 0.4
-		world.spawn_hostile_projectile(global_position + dir * 60.0, dir.normalized(), 11.0)
+		world.spawn_hostile_projectile(global_position + dir * 60.0, dir.normalized(), 11.0 * GameState.enemy_damage_mult())
 	AudioManager.play_sfx("fire", -10.0, 0.55, 0.04)
 	if world:
 		world.spawn_ring(global_position, Color(1.0, 0.25, 0.35), 50.0, 120.0, 0.4, 3.0)

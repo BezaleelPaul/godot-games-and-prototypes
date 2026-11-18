@@ -58,6 +58,23 @@ func _draw() -> void:
 				continue
 			var ep: Vector2 = origin + e.global_position / float(LevelGenerator.CELL) * sc
 			draw_circle(ep, 2.2, Color(1.0, 0.35, 0.32, 0.9))
+	# Named places, shelters and wrecks.
+	for mark in world.landmark_nodes:
+		if is_instance_valid(mark):
+			var lp: Vector2 = origin + mark.global_position / float(LevelGenerator.CELL) * sc
+			var mc := Color(accent.r, accent.g, accent.b, 0.9 if mark.discovered else 0.38)
+			_diamond(lp, 2.8 if mark.discovered else 2.0, mc)
+	for pod in world.lifepods:
+		if is_instance_valid(pod):
+			draw_circle(origin + pod.global_position / float(LevelGenerator.CELL) * sc, 2.0, Color(0.55, 1.0, 0.82, 0.9))
+	for w in world.wreck_nodes:
+		if is_instance_valid(w):
+			var wp: Vector2 = origin + w.global_position / float(LevelGenerator.CELL) * sc
+			draw_rect(Rect2(wp - Vector2(1.5, 1.5), Vector2(3, 3)), Color(0.62, 0.66, 0.62, 0.8))
+	for gate in world.domains:
+		if is_instance_valid(gate):
+			var dp: Vector2 = origin + gate.global_position / float(LevelGenerator.CELL) * sc
+			draw_arc(dp, 4.0, 0, TAU, 12, UI.GREEN if gate.cleared else gate.element, 1.5, true)
 	# Player.
 	if world.player:
 		var pp: Vector2 = origin + world.player.global_position / float(LevelGenerator.CELL) * sc

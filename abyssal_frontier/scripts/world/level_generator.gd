@@ -58,6 +58,31 @@ func generate(sector_index: int, seed_value: int, boss_level := false) -> void:
 	_place_points_of_interest()
 
 
+## Free-exploration map: one huge contiguous trench with room for every biome.
+func generate_open(seed_value: int) -> void:
+	boss = false
+	sector = 5
+	sector_data = GameState.open_map_data()
+	var grid_size: Vector2i = sector_data.get("size", Vector2i(148, 116))
+	width = grid_size.x
+	height = grid_size.y
+	rng.seed = seed_value
+	cells.resize(width * height)
+	cells.fill(WALL)
+	_used.clear()
+	shard_cells.clear()
+	ore_cells.clear()
+	enemy_cells.clear()
+	vent_cells.clear()
+	pickup_cells.clear()
+	save_pods.clear()
+	_generate_cave()
+	_rebuild_floor_list()
+	_connect_spawn_to_exit()
+	_compute_distance()
+	_place_points_of_interest()
+
+
 func _generate_cave() -> void:
 	spawn = Vector2i(3 + rng.randi_range(0, 2), 3 + rng.randi_range(0, 2))
 	exit_cell = Vector2i(width - 4 - rng.randi_range(0, 2), height - 6 - rng.randi_range(0, 2))
@@ -227,7 +252,8 @@ func _place_points_of_interest() -> void:
 		# Carve a small pocket around each shard so it is never buried.
 		_carve_room(c, 1)
 
-	ore_cells = _pick_cells(int(sector_data.get("ore", 20)), 10, 9999, 7)
+	var ore_mult := 1.0 + GameState.contract_mod("ore", 0.0)
+	ore_cells = _pick_cells(int(round(float(sector_data.get("ore", 20)) * ore_mult)), 10, 9999, 7)
 	enemy_cells = _pick_cells(int(sector_data.get("enemy_count", 6)), 14, 9999, 9)
 	vent_cells = _pick_cells(int(sector_data.get("hazards", 3)), 12, 9999, 10)
 	pickup_cells = _pick_cells(13 + sector * 3, 8, 9999, 5)
@@ -269,6 +295,9 @@ func _pick_cells(count: int, min_from_spawn: int, max_from_spawn: int, spacing: 
 
 
 func _pick_spread_cells(count: int, min_spacing: float, max_from_spawn: int) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	if count <= 0:
+		return out
 	var candidates: Array[Vector2i] = []
 	for c in floor_cells:
 		var d := distance[_idx(c.x, c.y)]
@@ -278,7 +307,6 @@ func _pick_spread_cells(count: int, min_spacing: float, max_from_spawn: int) -> 
 	candidates.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
 		return distance[_idx(a.x, a.y)] > distance[_idx(b.x, b.y)]
 	)
-	var out: Array[Vector2i] = []
 	for c in candidates:
 		var ok := true
 		for q in out:

@@ -7,6 +7,7 @@ const AUTOSAVE_INTERVAL := 25.0
 var info: Dictionary = {}
 var sector_index := 0
 var is_boss := false
+var open_map := false
 var gen: LevelGenerator
 var cave_layer: Node2D
 var player: Player
@@ -16,16 +17,28 @@ var station: StationMenu
 var pause_menu: PauseMenu
 var game_over: GameOverScreen
 var victory: VictoryScreen
+var boon_draft: BoonDraft
+var ending_choice: EndingChoice
+var cinematic: Cinematic
+var map_screen: MapScreen
 
 var enemies: Array = []
+var mines: Array = []
+var wreck_nodes: Array = []
+var bubble_plants: Array = []
+var landmark_nodes: Array = []
+var lifepods: Array = []
+var domains: Array = []
+var pylons: Array = []
 var shard_nodes: Array = []
 var shard_positions: Array[Vector2] = []
 var shards_collected := 0
 var shards_required := 3
 var gate: ExitGate
 var beacon: AbyssalBeacon
-var boss: Leviathan = null
+var boss = null
 var boss_defeated := false
+var kaiju_active := false
 
 var current_depth := 0.0
 var depth_factor := 0.0
@@ -40,6 +53,10 @@ var depth_timer := 0.0
 
 var _ended := false
 var _paused := false
+var _draft_open := false
+var _shock_depth := 0
+var _depth_flags := {}
+var _shard_voice := 0
 var _interact_target := ""
 var _gate_hint_shown := false
 var _warned_o2 := false
@@ -52,6 +69,15 @@ var _snow: MarineSnow
 var _boss_started := false
 var _fps_log := false
 var _fps_log_timer := 0.0
+var _ambient_timer := 28.0
+var biome := "trench"
+var _current_base := Vector2.ZERO
+var _surge := 0.0
+var _scan_cd := 0.0
+var _place_timer := 0.0
+var _place_names_used: Dictionary = {}
+var _nav_field := PackedInt32Array()
+var _nav_timer := 0.0
 
 
 func _ready() -> void:
@@ -60,11 +86,23 @@ func _ready() -> void:
 	GameState.ensure_run()
 	_fps_log = OS.is_debug_build() and "--fpslog" in OS.get_cmdline_user_args()
 	sector_index = GameState.sector_index()
-	info = GameState.sector_data(sector_index)
-	is_boss = sector_index == GameState.SECTORS.size() - 1
-	depth_factor = float(sector_index) * 0.25
+	open_map = GameState.is_open_map()
 	gen = LevelGenerator.new()
-	gen.generate(sector_index, int(GameState.run.get("seed", 12345)), is_boss)
+	if open_map:
+		info = GameState.open_map_data()
+		biome = "open"
+		is_boss = false
+		sector_index = 5
+		depth_factor = 0.75
+		_current_base = Vector2.ZERO
+		gen.generate_open(int(GameState.run.get("seed", 12345)))
+	else:
+		info = GameState.sector_data(sector_index)
+		biome = String(info.get("biome", "trench"))
+		is_boss = sector_index == GameState.SECTORS.size() - 1
+		depth_factor = clampf(float(sector_index) * 0.125, 0.0, 1.0)
+		_current_base = info.get("current", Vector2.ZERO)
+		gen.generate(sector_index, int(GameState.run.get("seed", 12345)), is_boss)
 	explored.resize(gen.width * gen.height)
 	explored.fill(0)
 
@@ -93,13 +131,30 @@ func _ready() -> void:
 	get_tree().paused = false
 
 	var depth_text := "%s // %s M" % [String(info["code"]), _thousands(int(info["depth_start"]))]
-	hud.show_intro(depth_text, String(info["name"]), String(info["brief"]), info.get("accent", UI.CYAN))
+	var mode_text := "CONTRACT // %s" % GameState.contract_name()
+	if open_map:
+		mode_text = "MODE // FREE EXPLORATION"
+	var brief := "%s\n%s" % [String(info["brief"]), mode_text]
+	hud.show_intro(depth_text, String(info["name"]), brief, info.get("accent", UI.CYAN))
 	_setup_tutorials()
 	AudioManager.play_sfx("dive", -10.0, 1.0, 0.02)
+	GameState.tier_reached.connect(_on_resonance_surge)
+	if not open_map:
+		_story_beat()
+	if GameState.pending_boons() > 0:
+		_open_boon_draft.call_deferred()
+
+	# First dive of a run opens with the story prologue.
+	if sector_index == 0 and not bool(GameState.run.get("intro_played", false)) and not GameState.test_mode:
+		GameState.run["intro_played"] = true
+		GameState.save_run()
+		_play_cutscene("intro")
 
 	if is_boss:
 		_hud_objective("DESTROY THE LEVIATHAN", "THREAT LEVEL  //  EXTREME")
 		_run_boss_intro()
+	elif open_map:
+		hud.show_hint("FREE DIVE — NO GATE. SCAN, SALVAGE AND MAP THE TRENCH AT YOUR OWN PACE.", 5.5)
 	else:
 		hud.show_hint("RECOVER %d RESONANCE SHARDS TO UNSEAL THE DIVE GATE." % shards_required, 4.5)
 
@@ -107,23 +162,10 @@ func _ready() -> void:
 # ---------------------------------------------------------------- setup
 
 func _setup_background() -> void:
-	var clears := [
-		Color(0.018, 0.07, 0.09),
-		Color(0.008, 0.035, 0.055),
-		Color(0.035, 0.012, 0.02),
-		Color(0.012, 0.008, 0.03),
-		Color(0.025, 0.006, 0.012),
-	]
-	RenderingServer.set_default_clear_color(clears[clampi(sector_index, 0, 4)])
+	# Biome colour comes from the sector table: clear colour + world tint.
+	RenderingServer.set_default_clear_color(info.get("clear", info.get("water", Color(0.01, 0.05, 0.07))))
 	var cm := CanvasModulate.new()
-	var mods := [
-		Color(0.92, 0.95, 0.95),
-		Color(0.74, 0.82, 0.86),
-		Color(0.84, 0.65, 0.65),
-		Color(0.62, 0.60, 0.80),
-		Color(0.92, 0.58, 0.66),
-	]
-	cm.color = mods[clampi(sector_index, 0, 4)]
+	cm.color = info.get("tint", Color(0.9, 0.94, 0.96))
 	add_child(cm)
 
 
@@ -183,6 +225,9 @@ func _spawn_player() -> void:
 	player.world = self
 	player.position = gen.world_pos(gen.spawn)
 	add_child(player)
+	# Biome light: crystal hollows reflect, the void swallows.
+	player.light_mult = GameState.light_mult() * float(info.get("light", 1.0))
+	player.refresh_light()
 
 
 func _build_camera() -> void:
@@ -226,6 +271,25 @@ func _build_ui() -> void:
 	add_child(victory)
 	victory.new_dive_requested.connect(_on_new_dive)
 	victory.menu_requested.connect(_on_surface_requested)
+
+	boon_draft = BoonDraft.new()
+	add_child(boon_draft)
+	boon_draft.chosen.connect(_on_boon_chosen)
+
+	ending_choice = EndingChoice.new()
+	add_child(ending_choice)
+	ending_choice.chosen.connect(_on_ending_chosen)
+
+	cinematic = Cinematic.new()
+	add_child(cinematic)
+
+	var map_layer := CanvasLayer.new()
+	map_layer.layer = 5
+	add_child(map_layer)
+	map_screen = MapScreen.new()
+	map_layer.add_child(map_screen)
+	map_screen.bind(self)
+	map_screen.closed.connect(_on_map_closed)
 
 	hud.bind(self)
 
@@ -294,10 +358,15 @@ func _build_snow() -> void:
 	add_child(layer)
 	_snow = MarineSnow.new()
 	_snow.tint = info.get("accent", UI.CYAN)
+	# The snow tells you which way the current runs.
+	_snow.drift = _current_base * 0.9
 	layer.add_child(_snow)
 
 
 func _spawn_entities() -> void:
+	if open_map:
+		_spawn_open_map_objects()
+		return
 	if is_boss:
 		_spawn_boss_arena_objects()
 		return
@@ -324,15 +393,201 @@ func _spawn_entities() -> void:
 	for c in gen.vent_cells:
 		var vent := HazardVent.new()
 		vent.world = self
+		vent.power = float(info.get("hazard_damage", 1.0))
+		vent.tint = info.get("vent_tint", Color(1.0, 0.45, 0.18))
+		vent.variant = _rng.randi_range(0, 2)
 		vent.position = gen.world_pos(c)
 		add_child(vent)
+	for i in int(info.get("wrecks", 1)):
+		_spawn_wreck()
+	for i in int(info.get("bubble_plants", 0)):
+		_spawn_bubble_plant()
+	_spawn_landmark()
+	_spawn_lifepod()
 	for c in gen.enemy_cells:
 		var kinds: Array = info.get("enemies", ["angler"])
-		spawn_enemy(String(kinds[_rng.randi_range(0, kinds.size() - 1)]), gen.world_pos(c))
+		var kind := String(kinds[_rng.randi_range(0, kinds.size() - 1)])
+		var elite_chance := 0.05 + float(sector_index) * 0.02
+		spawn_enemy(kind, gen.world_pos(c), 40, _rng.randf() < elite_chance)
+	# Apex biome: one enormous leviathan patrols the deepest water.
+	if bool(info.get("apex", false)) and not gen.enemy_cells.is_empty():
+		var deep_cell: Vector2i = gen.enemy_cells[0]
+		for c in gen.enemy_cells:
+			if c.y > deep_cell.y:
+				deep_cell = c
+		var apex := Enemy.new()
+		apex.kind = "eel"
+		apex.elite = true
+		apex.size_scale = 2.1
+		apex.world = self
+		apex.position = gen.world_pos(deep_cell)
+		add_child(apex)
+		enemies.append(apex)
+	# Kaiju-class breach signatures in the deep sectors.
+	for i in int(info.get("kaiju", 0)):
+		_spawn_kaiju_roaming()
+	if int(info.get("city", 0)) > 0:
+		_spawn_landmark_style("city")
+	# Contract elites roam the sector and pay out heavily.
+	for i in GameState.elite_count():
+		if gen.enemy_cells.is_empty():
+			break
+		var cell: Vector2i = gen.enemy_cells[_rng.randi_range(0, gen.enemy_cells.size() - 1)]
+		var kinds2: Array = info.get("enemies", ["angler"])
+		spawn_enemy(String(kinds2[_rng.randi_range(0, kinds2.size() - 1)]), gen.world_pos(cell) + Vector2(_rng.randf_range(-40, 40), _rng.randf_range(-40, 40)), 40, true)
 	gate = ExitGate.new()
 	gate.world = self
 	gate.position = gen.world_pos(gen.exit_cell)
 	add_child(gate)
+
+
+## A derelict hull on the trench floor, surrounded by salvage. Subnautica's gifts.
+func _spawn_wreck() -> void:
+	if gen.floor_cells.is_empty():
+		return
+	var spawn_pos := gen.world_pos(gen.spawn)
+	var cell: Vector2i = gen.floor_cells[_rng.randi_range(0, gen.floor_cells.size() - 1)]
+	for attempt in 20:
+		if gen.world_pos(cell).distance_to(spawn_pos) > 520.0:
+			break
+		cell = gen.floor_cells[_rng.randi_range(0, gen.floor_cells.size() - 1)]
+	var pos := _nearest_floor(gen.world_pos(cell))
+	var w := Wreck.new()
+	w.world = self
+	w.variant = _rng.randi_range(0, 2)
+	var s := _rng.randf_range(0.9, 1.2)
+	w.scale = Vector2(-s if _rng.randf() < 0.35 else s, s)
+	w.position = pos
+	add_child(w)
+	wreck_nodes.append(w)
+	for i in 3:
+		var ore := OreNode.new()
+		ore.world = self
+		ore.kind = "crystal" if _rng.randf() < 0.5 else "bio"
+		ore.position = _nearest_floor(pos + Vector2(_rng.randf_range(-110, 110), _rng.randf_range(-70, 70)))
+		add_child(ore)
+	if _rng.randf() < 0.7:
+		spawn_pickup("hull", 1, _nearest_floor(pos + Vector2(0, 64)))
+
+
+## Pick a floor position at least `min_dist` from the spawn chamber.
+func _far_floor_cell(min_dist := 520.0) -> Vector2:
+	if gen.floor_cells.is_empty():
+		return gen.world_pos(gen.spawn)
+	var spawn_pos := gen.world_pos(gen.spawn)
+	var cell: Vector2i = gen.floor_cells[_rng.randi_range(0, gen.floor_cells.size() - 1)]
+	for attempt in 16:
+		if gen.world_pos(cell).distance_to(spawn_pos) > min_dist:
+			break
+		cell = gen.floor_cells[_rng.randi_range(0, gen.floor_cells.size() - 1)]
+	return _nearest_floor(gen.world_pos(cell))
+
+
+func _spawn_bubble_plant() -> void:
+	var plant := BubblePlant.new()
+	plant.world = self
+	plant.variant = _rng.randi_range(0, 2)
+	plant.position = _far_floor_cell(380.0)
+	add_child(plant)
+	bubble_plants.append(plant)
+
+
+func _spawn_landmark() -> void:
+	_spawn_landmark_style(biome)
+
+
+func _spawn_landmark_style(style_name: String) -> void:
+	var mark := Landmark.new()
+	mark.world = self
+	mark.style = style_name
+	mark.position = _far_floor_cell(700.0)
+	var idx: int = int(_place_names_used.get(style_name, 0))
+	_place_names_used[style_name] = idx + 1
+	var pool: Array = GameState.PLACE_NAMES.get(style_name, ["UNNAMED PLACE"])
+	var base := String(pool[idx % pool.size()])
+	if idx >= pool.size():
+		var suffix: String = ["II", "III", "IV", "V"][mini(idx / pool.size() - 1, 3)]
+		base += " " + suffix
+	mark.place_name = base
+	mark.place_id = "%d_%s_%d" % [sector_index, style_name, idx]
+	mark.discovered = GameState.place_known(mark.place_id)
+	var ms := _rng.randf_range(0.85, 1.25)
+	mark.scale = Vector2(-ms if _rng.randf() < 0.3 else ms, ms)
+	add_child(mark)
+	landmark_nodes.append(mark)
+	if style_name == "city":
+		# The arcology still gives up tech to anyone who reaches it.
+		for i in 4:
+			var loot := "crystal" if i % 2 == 0 else "battery"
+			spawn_pickup(loot, 1, _nearest_floor(mark.position + Vector2(_rng.randf_range(-130, 130), _rng.randf_range(-70, 70))))
+
+
+## Free-exploration population: every biome prop in one continuous trench.
+func _spawn_open_map_objects() -> void:
+	shards_required = 0
+	for c in gen.ore_cells:
+		var ore := OreNode.new()
+		ore.world = self
+		ore.kind = _random_ore_kind()
+		ore.position = gen.world_pos(c)
+		add_child(ore)
+	for c in gen.pickup_cells:
+		spawn_pickup(_random_pickup_kind(), 1, gen.world_pos(c))
+	for c in gen.vent_cells:
+		var vent := HazardVent.new()
+		vent.world = self
+		vent.power = 1.2
+		vent.tint = Color(1.0, 0.55, 0.3)
+		vent.variant = _rng.randi_range(0, 2)
+		vent.position = gen.world_pos(c)
+		add_child(vent)
+	for i in int(info.get("wrecks", 8)):
+		_spawn_wreck()
+	for i in int(info.get("bubble_plants", 12)):
+		_spawn_bubble_plant()
+	for i in 4:
+		_spawn_lifepod()
+	for style in ["arch", "kelp", "reef", "rift", "river", "void", "crystal", "core", "city"]:
+		_spawn_landmark_style(String(style))
+	var kinds: Array = info.get("enemies", ["angler", "jelly", "eel"])
+	for c in gen.enemy_cells:
+		spawn_enemy(String(kinds[_rng.randi_range(0, kinds.size() - 1)]), gen.world_pos(c), 70, _rng.randf() < 0.12)
+	for i in 2:
+		_spawn_apex()
+	for i in int(info.get("kaiju", 2)):
+		_spawn_kaiju_roaming()
+	_spawn_domains()
+
+
+func _spawn_apex() -> void:
+	if gen.enemy_cells.is_empty():
+		return
+	var cell: Vector2i = gen.enemy_cells[_rng.randi_range(0, gen.enemy_cells.size() - 1)]
+	var apex := Enemy.new()
+	apex.kind = "eel"
+	apex.elite = true
+	apex.size_scale = 2.1
+	apex.variant = 2
+	apex.world = self
+	apex.position = gen.world_pos(cell)
+	add_child(apex)
+	enemies.append(apex)
+
+
+## One shelter pod per sector: oxygen, power and a checkpoint.
+func _spawn_lifepod() -> void:
+	var pod := Lifepod.new()
+	pod.world = self
+	pod.position = _far_floor_cell(620.0)
+	add_child(pod)
+	lifepods.append(pod)
+
+
+func on_lifepod_visited(pod: Node) -> void:
+	AudioManager.play_sfx("interact", -12.0, 0.9, 0.03)
+	hud.show_comms("NEREID // SHELTER", "Emergency pod online. Scrubbers refilling. This is a place to breathe, not to stay.", 4.2)
+	hud.notify("LIFEPOD SHELTER  //  O2 + POWER REFILLING", UI.CYAN, 2.6)
+	_autosave()
 
 
 func _spawn_boss_arena_objects() -> void:
@@ -345,6 +600,9 @@ func _spawn_boss_arena_objects() -> void:
 	for c in gen.vent_cells:
 		var vent := HazardVent.new()
 		vent.world = self
+		vent.power = float(info.get("hazard_damage", 1.0))
+		vent.tint = info.get("vent_tint", Color(1.0, 0.45, 0.18))
+		vent.variant = _rng.randi_range(0, 2)
 		vent.position = gen.world_pos(c)
 		add_child(vent)
 	for c in gen.pickup_cells:
@@ -353,6 +611,12 @@ func _spawn_boss_arena_objects() -> void:
 	boss.world = self
 	boss.position = gen.world_pos(gen.boss_cell)
 	add_child(boss)
+	var mark := Landmark.new()
+	mark.world = self
+	mark.style = "core"
+	mark.position = _nearest_floor(gen.world_pos(gen.boss_cell) + Vector2(-380, 60))
+	add_child(mark)
+	landmark_nodes.append(mark)
 	_add_arena_lights()
 
 
@@ -395,6 +659,9 @@ func _setup_tutorials() -> void:
 		[11.0, "DESTROY ORE NODES FOR SALVAGE.  SPEND IT AT DIVE STATIONS."],
 		[18.5, "SONAR (Q / X) REVEALS THE TRENCH. THE MAP MARKS SHARDS AND THE GATE."],
 		[26.0, "OXYGEN DRAINS CONSTANTLY.  GREEN CANISTERS REFILL IT."],
+		[33.0, "RESONANCE FEEDS ON KILLS, ORE AND SHARDS.  EACH SURGE LETS YOU EVOLVE."],
+		[40.0, "PRESS R / D-PAD UP TO SCAN LIFE, WRECKS AND FORMATIONS INTO YOUR CODEX."],
+		[48.0, "LIFEPOD SHELTERS REFILL OXYGEN AND POWER — AND SAVE YOUR RUN."],
 	]
 
 
@@ -418,6 +685,7 @@ func _process(delta: float) -> void:
 		if depth_timer <= 0.0:
 			depth_timer = 0.5
 			GameState.record_depth(current_depth)
+			_check_depth_milestones()
 		if _fps_log:
 			_fps_log_timer += delta
 			if _fps_log_timer >= 2.0:
@@ -434,11 +702,30 @@ func _process(delta: float) -> void:
 		_update_tutorials()
 		_update_interact()
 		_update_warnings()
+		_ambient_timer -= delta
+		if _ambient_timer <= 0.0:
+			_ambient_timer = _rng.randf_range(26.0, 46.0)
+			_ambient_event()
+		_place_timer -= delta
+		if _place_timer <= 0.0:
+			_place_timer = 0.35
+			_update_places()
+		_nav_timer -= delta
+		if _nav_timer <= 0.0:
+			_nav_timer = 0.45
+			_rebuild_nav()
+	# Biome current: a slow push that swells during surges.
+	_surge = maxf(0.0, _surge - delta)
+	_scan_cd = maxf(0.0, _scan_cd - delta)
+	var cur: Vector2 = _current_base * (0.65 + 0.35 * sin(elapsed * 0.35))
+	if _surge > 0.0:
+		cur *= 2.6
+	player.current = cur
 	# Camera.
 	if camera:
 		var target := player.global_position + player.aim_dir * 34.0
 		var target_zoom := Vector2.ONE
-		if boss and boss.active and not boss.dead:
+		if boss and boss.active and not boss.dead and boss.cinematic:
 			target = player.global_position.lerp(boss.global_position, 0.45) + player.aim_dir * 14.0
 			target_zoom = Vector2(0.85, 0.85)
 		camera.global_position = target
@@ -479,8 +766,14 @@ func _update_interact() -> void:
 				_interact_target = "gate_locked"
 	if beacon:
 		if pd.distance_to(beacon.global_position) < 120.0:
-			text = "ACTIVATE ABYSSAL BEACON"
+			text = "FINAL TRANSMISSION  //  MAKE YOUR CHOICE"
 			_interact_target = "beacon"
+	var dgate := _nearest_domain()
+	if dgate:
+		text = "E // ENTER " + dgate.domain_name
+		_interact_target = "domain"
+	if text.is_empty() and _scan_cd <= 0.0 and _nearest_scannable() != null:
+		text = "R // SCAN"
 	hud.set_prompt(text)
 
 
@@ -494,7 +787,207 @@ func _handle_interact() -> void:
 			AudioManager.play_sfx("deny", -4.0)
 			hud.notify("THE GATE REQUIRES ALL %d RESONANCE SHARDS" % shards_required, UI.RED, 2.4)
 		"beacon":
-			_activate_beacon()
+			_open_ending_choice()
+		"domain":
+			var dgate := _nearest_domain()
+			if dgate:
+				start_domain(dgate)
+
+
+# ---------------------------------------------------------------- trench chart
+
+func _toggle_map() -> void:
+	if map_screen == null or _ended:
+		return
+	if map_screen.visible:
+		_on_map_closed()
+		return
+	_paused = true
+	get_tree().paused = true
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	hud.set_prompt("")
+	map_screen.open()
+
+
+func _on_map_closed() -> void:
+	if _ended:
+		return
+	_paused = false
+	get_tree().paused = false
+	Input.set_mouse_mode(Input.MOUSE_MODE_HIDDEN)
+
+
+# ---------------------------------------------------------------- codex scanner
+
+const SCAN_RANGE := 380.0
+
+
+func _nearest_scannable() -> Node:
+	if player == null or not player.alive:
+		return null
+	var best: Node = null
+	var best_d := SCAN_RANGE
+	for e in enemies:
+		if is_instance_valid(e) and e.health > 0.0 and not e._dead:
+			var d := player.global_position.distance_to(e.global_position)
+			if d < best_d:
+				best_d = d
+				best = e
+	for group in [wreck_nodes, landmark_nodes, bubble_plants, lifepods]:
+		for n in group:
+			if not is_instance_valid(n):
+				continue
+			var d := player.global_position.distance_to(n.global_position)
+			if d < best_d:
+				best_d = d
+				best = n
+	if boss and is_instance_valid(boss) and boss.health > 0.0:
+		var db: float = player.global_position.distance_to(boss.global_position)
+		if db < best_d:
+			best = boss
+	return best
+
+
+func _scan_id(node: Node) -> String:
+	if node is Enemy:
+		var e := node as Enemy
+		return "apex" if e.size_scale > 1.5 else String(e.kind)
+	if node is DomainBoss:
+		return "domain_guardian"
+	if node is Leviathan:
+		return "leviathan"
+	if node is Wreck:
+		return "wreck"
+	if node is Lifepod:
+		return "lifepod"
+	if node is Landmark:
+		return "landmark_" + String((node as Landmark).style)
+	if node is BubblePlant:
+		return "bubble_plant"
+	return ""
+
+
+func try_scan() -> void:
+	if _ended or _paused or player == null or not player.alive or _scan_cd > 0.0:
+		return
+	_scan_cd = 0.9
+	var target := _nearest_scannable()
+	if target == null:
+		AudioManager.play_sfx("deny", -10.0)
+		hud.notify("NO SCANNABLE TARGET IN RANGE", UI.MUTED, 1.6)
+		return
+	var result: Dictionary = GameState.scan_codex(_scan_id(target))
+	if result.is_empty():
+		return
+	var entry: Dictionary = result.get("entry", {})
+	var fresh := bool(result.get("new", false))
+	var display := String(entry.get("title", ""))
+	if target is Landmark:
+		var lm := target as Landmark
+		if not lm.place_name.is_empty():
+			display = lm.place_name
+		if not lm.discovered:
+			lm.discovered = true
+			GameState.discover_place(lm.place_id, lm.place_name, lm.style, sector_index)
+	spawn_ring(target.global_position, info.get("accent", UI.CYAN), 20.0, 140.0, 0.5, 2.0)
+	if fresh:
+		AudioManager.play_sfx("shard", -14.0, 1.15, 0.03)
+		hud.show_comms("NEREID // CODEX", "SCAN COMPLETE — " + display, 4.2)
+		hud.notify("CODEX ENTRY LOGGED  //  +%d RES" % int(entry.get("res", 12.0)), UI.CYAN, 3.0)
+	else:
+		AudioManager.play_sfx("hit", -16.0, 1.4, 0.03)
+		hud.notify("CODEX ENTRY ALREADY LOGGED", UI.MUTED, 1.8)
+
+
+func _update_places() -> void:
+	if player == null or not player.alive:
+		return
+	for mark in landmark_nodes:
+		if not is_instance_valid(mark) or mark.discovered:
+			continue
+		if player.global_position.distance_to(mark.global_position) < 430.0:
+			mark.discovered = true
+			var fresh: bool = GameState.discover_place(mark.place_id, mark.place_name, mark.style, sector_index)
+			AudioManager.play_sfx("interact", -15.0, 0.9, 0.03)
+			hud.show_location(mark.place_name, "%s  //  %s" % [String(info.get("name", "")), _style_label(mark.style)])
+			if fresh:
+				hud.notify("PLACE DISCOVERED  //  " + mark.place_name, UI.CYAN, 3.0)
+
+
+func _style_label(style_name: String) -> String:
+	match style_name:
+		"arch": return "SUNKEN ARCH"
+		"kelp": return "KELP SPIRE"
+		"reef": return "CORAL ARCH"
+		"rift": return "THERMAL CHIMNEY"
+		"river": return "BRINE FOSSIL"
+		"void": return "LEVIATHAN SKELETON"
+		"crystal": return "CRYSTAL FORMATION"
+		"core": return "OBSIDIAN PILLARS"
+		"city": return "SUNKEN ARCOLOGY"
+	return "LANDMARK"
+
+
+# ---------------------------------------------------------------- navigation
+
+## BFS flow field toward the player, rebuilt a few times a second.
+func _rebuild_nav() -> void:
+	if gen == null or player == null or not player.alive:
+		return
+	var total := gen.width * gen.height
+	if _nav_field.size() != total:
+		_nav_field.resize(total)
+	_nav_field.fill(-1)
+	var c := gen.cell_of(player.global_position)
+	if c.x < 0 or c.y < 0 or c.x >= gen.width or c.y >= gen.height:
+		return
+	if gen.is_wall(c.x, c.y):
+		return
+	var start := c.y * gen.width + c.x
+	_nav_field[start] = 0
+	var queue := PackedInt32Array([start])
+	var head := 0
+	while head < queue.size():
+		var idx := queue[head]
+		head += 1
+		var d := _nav_field[idx]
+		var x := idx % gen.width
+		var y := int(idx / gen.width)
+		for off in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+			var nx: int = x + int(off.x)
+			var ny: int = y + int(off.y)
+			if nx < 0 or ny < 0 or nx >= gen.width or ny >= gen.height:
+				continue
+			var ni := ny * gen.width + nx
+			if _nav_field[ni] != -1 or gen.is_wall(nx, ny):
+				continue
+			_nav_field[ni] = d + 1
+			queue.append(ni)
+
+
+## Direction of the next step toward the player, or ZERO if unreachable.
+func nav_dir(from: Vector2) -> Vector2:
+	if gen == null or _nav_field.size() != gen.width * gen.height:
+		return Vector2.ZERO
+	var c := gen.cell_of(from)
+	if c.x < 0 or c.y < 0 or c.x >= gen.width or c.y >= gen.height:
+		return Vector2.ZERO
+	var idx := c.y * gen.width + c.x
+	var d := _nav_field[idx]
+	if d <= 0:
+		return Vector2.ZERO
+	var best := d
+	var best_dir := Vector2.ZERO
+	for off in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+		var nx: int = c.x + int(off.x)
+		var ny: int = c.y + int(off.y)
+		if nx < 0 or ny < 0 or nx >= gen.width or ny >= gen.height:
+			continue
+		var qd := _nav_field[ny * gen.width + nx]
+		if qd >= 0 and qd < best:
+			best = qd
+			best_dir = Vector2(off)
+	return best_dir.normalized()
 
 
 func _update_warnings() -> void:
@@ -516,6 +1009,210 @@ func _update_warnings() -> void:
 		hud.notify("REACTOR LOW  //  TORPEDOES AND BOOST LIMITED", UI.AMBER, 2.6)
 	if player.battery > 35.0:
 		_warned_power = false
+
+
+# ---------------------------------------------------------------- progression
+
+func _story_beat() -> void:
+	var recovered := GameState.unlock_log(sector_index)
+	await get_tree().create_timer(3.1).timeout
+	if not is_inside_tree():
+		return
+	var line: String = String(GameState.SECTOR_COMMS[clampi(sector_index, 0, GameState.SECTOR_COMMS.size() - 1)])
+	hud.show_comms("HALCYON // DR. IMARA VALE", line, 8.5)
+	if recovered:
+		hud.notify("BLACK BOX FRAGMENT RECOVERED  //  ARCHIVE UPDATED", UI.VIOLET, 3.4)
+		AudioManager.play_sfx("shard", -10.0, 1.4)
+
+
+func gain_xp(amount: float, pos := Vector2.ZERO) -> void:
+	if _ended or GameState.run.is_empty():
+		return
+	var gained := GameState.add_xp(amount)
+	if pos != Vector2.ZERO and gained >= 1.0:
+		float_text(pos + Vector2(0, -30), "+%d RES" % int(round(gained)), UI.VIOLET, 12)
+
+
+func _on_resonance_surge(tier: int) -> void:
+	if _ended or not is_inside_tree():
+		return
+	if hud:
+		hud.notify("RESONANCE SURGE %02d  //  CHOOSE AN EVOLUTION" % tier, UI.VIOLET, 3.2)
+	AudioManager.play_sfx("upgrade", -6.0, 0.9)
+	_open_boon_draft.call_deferred()
+
+
+func _open_boon_draft() -> void:
+	if _draft_open or _ended or not is_inside_tree() or GameState.test_mode:
+		return
+	if GameState.pending_boons() <= 0:
+		return
+	if player == null or not player.alive:
+		return
+	var choices := GameState.roll_boon_choices(3)
+	if choices.is_empty():
+		GameState.clear_pending_boons()
+		return
+	_draft_open = true
+	_paused = true
+	get_tree().paused = true
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	hud.set_prompt("")
+	boon_draft.open(choices)
+
+
+func _on_boon_chosen(id: String) -> void:
+	var def := GameState.boon_def(id)
+	GameState.grant_boon(id)
+	_draft_open = false
+	_paused = false
+	get_tree().paused = false
+	Input.set_mouse_mode(Input.MOUSE_MODE_HIDDEN)
+	if hud:
+		hud.notify("EVOLUTION INSTALLED  //  " + String(def.get("name", id)).to_upper(), UI.VIOLET, 2.8)
+	AudioManager.play_sfx("upgrade", -3.0)
+	GameState.save_run()
+	if GameState.pending_boons() > 0:
+		_queue_next_draft()
+
+
+func _queue_next_draft() -> void:
+	await get_tree().create_timer(0.45, true).timeout
+	if is_inside_tree():
+		_open_boon_draft()
+
+
+func _check_depth_milestones() -> void:
+	if is_boss or _ended:
+		return
+	var span := float(info.get("depth_end", 1000.0)) - float(info.get("depth_start", 0.0))
+	if span <= 0.0:
+		return
+	var ratio := (current_depth - float(info.get("depth_start", 0.0))) / span
+	for mark in [0.35, 0.65, 0.90]:
+		if ratio < mark or _depth_flags.has(mark):
+			continue
+		_depth_flags[mark] = true
+		gain_xp(14.0)
+		var line := "Pressure is climbing. Something large is moving below your lights."
+		if mark >= 0.9:
+			line = "The gate is close. I can hear the trench breathing through the hull."
+		hud.show_comms("HALCYON // DR. IMARA VALE", line, 5.0)
+		if mark >= 0.9:
+			GameState.add_resource("crystal", 3)
+			hud.notify("DEEP PRESSURE  //  RESONANCE SPIKE  +14 RES", UI.VIOLET, 3.0)
+
+
+func _rupture_shockwave(pos: Vector2, damage: float) -> void:
+	if _shock_depth >= 2:
+		return
+	_shock_depth += 1
+	spawn_ring(pos, Color(0.62, 0.86, 1.0), 16.0, 200.0, 0.45, 2.5)
+	for e in enemies.duplicate():
+		if is_instance_valid(e) and e.global_position.distance_to(pos) < 190.0:
+			e.take_damage(damage, pos)
+	_shock_depth -= 1
+
+
+func _ambient_event() -> void:
+	if player == null or not player.alive:
+		return
+	var p := player.global_position
+	match biome:
+		"shelf":
+			spawn_ring(p, Color(0.55, 1.0, 0.95), 60.0, 420.0, 1.6, 1.5)
+			AudioManager.play_sfx("sonar", -30.0, 1.7, 0.02)
+			hud.notify("SUNLIGHT FAILS ABOVE YOU", UI.MUTED, 2.4)
+		"kelp":
+			var ang := _rng.randf() * TAU
+			var kp := p + Vector2(cos(ang), sin(ang)) * _rng.randf_range(420.0, 700.0)
+			spawn_ring(kp, Color(0.55, 0.95, 0.55), 40.0, 380.0, 2.0, 1.6)
+			AudioManager.play_sfx("dive", -26.0, 0.8, 0.05)
+			hud.notify("THE KELP SHIFTS — SOMETHING MOVES INSIDE IT", UI.MUTED, 2.6)
+		"reef":
+			spawn_ring(p, Color(0.5, 0.8, 1.0), 80.0, 520.0, 2.4, 1.8)
+			AudioManager.play_sfx("sonar", -26.0, 1.4, 0.04)
+			hud.notify("JELLY BLOOM DRIFTING IN", UI.CYAN, 2.4)
+		"rift":
+			var ang2 := _rng.randf() * TAU
+			var rp := p + Vector2(cos(ang2), sin(ang2)) * _rng.randf_range(360.0, 620.0)
+			spawn_ring(rp, Color(1.0, 0.45, 0.18), 70.0, 560.0, 1.8, 2.2)
+			AudioManager.play_sfx("explosion", -24.0, 0.7, 0.06)
+			add_trauma(0.22)
+			hud.notify("THERMAL SURGE — VENT ERUPTION", UI.AMBER, 2.6)
+		"river":
+			_surge = 2.4
+			spawn_ring(p, Color(0.65, 0.9, 0.5), 90.0, 480.0, 2.0, 1.4)
+			AudioManager.play_sfx("boost", -26.0, 0.8, 0.05)
+			hud.notify("BRINE CURRENT — BRACE", UI.AMBER, 2.6)
+		"void":
+			var ang3 := _rng.randf() * TAU
+			var vp := p + Vector2(cos(ang3), sin(ang3)) * _rng.randf_range(900.0, 1300.0)
+			spawn_ring(vp, Color(0.7, 0.45, 1.0), 160.0, 900.0, 3.0, 2.4)
+			AudioManager.play_sfx("roar", -20.0, 0.5, 0.04)
+			add_trauma(0.4)
+			hud.notify("SOMETHING VAST PASSES IN THE DARK", UI.VIOLET, 3.0)
+		"crystal":
+			spawn_ring(p, Color(0.6, 1.0, 0.95), 50.0, 420.0, 1.8, 1.2)
+			AudioManager.play_sfx("shard", -26.0, 1.2, 0.03)
+			hud.notify("THE HOLLOW SINGS BACK", UI.CYAN, 2.6)
+		"core":
+			spawn_ring(p, Color(1.0, 0.35, 0.4), 120.0, 760.0, 2.4, 2.4)
+			AudioManager.play_sfx("roar", -24.0, 0.55, 0.05)
+			_hud_objective("DESTROY THE LEVIATHAN", "THE WARDEN STIRS")
+		"open":
+			match _rng.randi_range(0, 3):
+				0:
+					spawn_ring(p, Color(0.5, 1.0, 0.9), 50.0, 380.0, 1.4, 1.4)
+					AudioManager.play_sfx("sonar", -28.0, 1.5, 0.02)
+				1:
+					var ang := _rng.randf() * TAU
+					spawn_ring(p + Vector2(cos(ang), sin(ang)) * 600.0, Color(1.0, 0.45, 0.42), 90.0, 620.0, 2.2, 2.0)
+					AudioManager.play_sfx("roar", -27.0, 0.6, 0.03)
+				2:
+					AudioManager.play_sfx("dive", -26.0, 0.8, 0.05)
+					hud.notify("A CURRENT ROLLS THROUGH THE OPEN TRENCH", UI.MUTED, 2.4)
+				_:
+					spawn_ring(p, Color(0.55, 0.95, 0.55), 40.0, 340.0, 1.8, 1.4)
+					AudioManager.play_sfx("shard", -26.0, 1.2, 0.03)
+		_:
+			match _rng.randi_range(0, 2):
+				0:
+					var ang := _rng.randf() * TAU
+					var rp := p + Vector2(cos(ang), sin(ang)) * _rng.randf_range(700.0, 1100.0)
+					spawn_ring(rp, Color(1.0, 0.45, 0.42), 90.0, 620.0, 2.2, 2.0)
+					AudioManager.play_sfx("roar", -27.0, 0.6, 0.03)
+				1:
+					AudioManager.play_sfx("alarm", -30.0, 0.55, 0.05)
+					hud.notify("HULL STRESS  //  THE TRENCH SHIFTS", UI.MUTED, 2.0)
+				_:
+					spawn_ring(p, Color(0.5, 1.0, 0.9), 30.0, 320.0, 1.2, 1.5)
+					AudioManager.play_sfx("sonar", -28.0, 1.6, 0.02)
+
+
+func _open_ending_choice() -> void:
+	if _ended or beacon == null or _paused:
+		return
+	_paused = true
+	get_tree().paused = true
+	hud.set_prompt("")
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	AudioManager.play_sfx("interact", -4.0)
+	ending_choice.open()
+
+
+func _on_ending_chosen(ending: String) -> void:
+	_paused = false
+	get_tree().paused = false
+	_activate_beacon(ending)
+
+
+func _play_cutscene(id: String, done := Callable()) -> void:
+	if GameState.test_mode or cinematic == null or GameState.cutscene(id).is_empty():
+		if done.is_valid():
+			done.call()
+		return
+	cinematic.play(id, done)
 
 
 func _depth_at(pos: Vector2) -> float:
@@ -545,8 +1242,119 @@ func spawn_torpedo(pos: Vector2, dir: Vector2) -> void:
 	t.position = pos
 	t.direction = dir
 	t.speed = 830.0
-	t.damage = GameState.torpedo_damage()
+	var hull_ratio := 1.0
+	if player:
+		hull_ratio = player.hull / maxf(1.0, player.max_hull)
+	var dmg := GameState.torpedo_damage(hull_ratio)
+	if randf() < GameState.crit_chance():
+		dmg *= 2.0
+	t.damage = dmg
 	add_child(t)
+
+
+func spawn_pellet(pos: Vector2, dir: Vector2) -> void:
+	var t := Torpedo.new()
+	t.world = self
+	t.position = pos
+	t.direction = dir
+	t.speed = 940.0
+	t.life = 0.5
+	t.size = 0.5
+	t.quiet = true
+	var hull_ratio := 1.0
+	if player:
+		hull_ratio = player.hull / maxf(1.0, player.max_hull)
+	t.damage = GameState.torpedo_damage(hull_ratio) * 0.42
+	add_child(t)
+
+
+## Piercing energy lance: damages every predator along the ray, stops at rock.
+func fire_lance(origin: Vector2, dir: Vector2) -> void:
+	var max_len := 620.0
+	var dist := 0.0
+	while dist < max_len:
+		var probe := dist + 12.0
+		if gen and gen.is_wall_at(origin + dir * probe):
+			break
+		dist = probe
+	var beam := BeamFx.new()
+	beam.position = origin
+	beam.end_offset = dir * maxf(dist, 40.0)
+	beam.color = Color(0.55, 0.95, 1.0)
+	beam.width = 8.0
+	add_child(beam)
+	var hull_ratio := 1.0
+	if player:
+		hull_ratio = player.hull / maxf(1.0, player.max_hull)
+	var dmg := GameState.torpedo_damage(hull_ratio) * 2.1
+	if randf() < GameState.crit_chance():
+		dmg *= 2.0
+	_damage_along_ray(origin, dir, dist, 34.0, dmg)
+	add_trauma(0.3)
+
+
+func _damage_along_ray(origin: Vector2, dir: Vector2, length: float, half_width: float, damage: float) -> void:
+	for e in enemies.duplicate():
+		if not is_instance_valid(e):
+			continue
+		var rel: Vector2 = e.global_position - origin
+		var t := clampf(rel.dot(dir), 0.0, length)
+		if (rel - dir * t).length() < half_width + e.body_radius:
+			e.take_damage(damage, origin)
+	if boss and is_instance_valid(boss) and boss.health > 0.0:
+		var rel: Vector2 = boss.global_position - origin
+		var t := clampf(rel.dot(dir), 0.0, length)
+		if (rel - dir * t).length() < half_width + 56.0:
+			boss.take_damage(damage)
+	for p in pylons:
+		if is_instance_valid(p):
+			var pr: Vector2 = p.global_position - origin
+			var pt := clampf(pr.dot(dir), 0.0, length)
+			if (pr - dir * pt).length() < half_width + p.body_radius:
+				p.take_damage(damage)
+
+
+# ---------------------------------------------------------------- deep charges
+
+func spawn_mine(pos: Vector2) -> void:
+	if mines.size() >= 4:
+		var old: Node = mines.pop_front()
+		if is_instance_valid(old):
+			old._explode()
+	var m := Mine.new()
+	m.world = self
+	m.position = _nearest_floor(pos)
+	add_child(m)
+	mines.append(m)
+
+
+## Called by a Mine when it detonates. Heavy blast with distance falloff.
+func detonate_mine(mine: Node) -> void:
+	mines.erase(mine)
+	var pos: Vector2 = mine.global_position
+	spawn_explosion(pos, 1.8, Color(1.0, 0.55, 0.35))
+	spawn_ring(pos, Color(1.0, 0.6, 0.4), 20.0, 240.0, 0.5, 3.0)
+	add_trauma(0.5)
+	AudioManager.play_sfx("explosion", -4.0, 1.0, 0.06)
+	var hull_ratio := 1.0
+	if player:
+		hull_ratio = player.hull / maxf(1.0, player.max_hull)
+	var base := GameState.torpedo_damage(hull_ratio) * 1.9
+	for e in enemies.duplicate():
+		if not is_instance_valid(e):
+			continue
+		var d: float = e.global_position.distance_to(pos)
+		if d < Mine.BLAST_RADIUS + e.body_radius:
+			e.take_damage(base * lerpf(1.0, 0.45, d / (Mine.BLAST_RADIUS + e.body_radius)), pos)
+	if boss and is_instance_valid(boss) and boss.health > 0.0:
+		var db: float = boss.global_position.distance_to(pos)
+		if db < Mine.BLAST_RADIUS + 60.0:
+			boss.take_damage(base * lerpf(1.0, 0.45, db / (Mine.BLAST_RADIUS + 60.0)), pos)
+	for p in pylons:
+		if is_instance_valid(p):
+			var dp: float = p.global_position.distance_to(pos)
+			if dp < Mine.BLAST_RADIUS + p.body_radius:
+				p.take_damage(base * lerpf(1.0, 0.45, dp / (Mine.BLAST_RADIUS + p.body_radius)))
 
 
 func spawn_hostile_projectile(pos: Vector2, dir: Vector2, damage: float) -> void:
@@ -572,17 +1380,152 @@ func spawn_pickup(kind: String, amount: int, pos: Vector2) -> void:
 	add_child(p)
 
 
-func spawn_enemy(kind: String, pos: Vector2, max_count := 30) -> void:
+func spawn_enemy(kind: String, pos: Vector2, max_count := 30, elite := false) -> void:
 	if enemies.size() >= max_count:
 		return
 	if gen and gen.is_wall_at(pos):
 		pos = _nearest_floor(pos)
 	var e := Enemy.new()
 	e.kind = kind
+	e.elite = elite
 	e.world = self
 	e.position = pos
 	add_child(e)
 	enemies.append(e)
+
+
+## A kaiju-class breacher: huge, slow, and it announces itself.
+func spawn_kaiju(pos: Vector2) -> Enemy:
+	var k := Enemy.new()
+	k.kind = "kaiju"
+	k.world = self
+	k.position = _nearest_floor(pos)
+	add_child(k)
+	enemies.append(k)
+	if hud:
+		hud.notify("KAIJU SIGNATURE DETECTED IN THE TRENCH", UI.RED, 3.2)
+	AudioManager.play_sfx("alarm", -10.0, 0.8, 0.04)
+	return k
+
+
+func _spawn_domains() -> void:
+	var specs := [
+		["TRIAL OF THE TIDEWARDEN", Color(0.40, 1.0, 0.92)],
+		["TRIAL OF THE HOLLOW CHOIR", Color(0.78, 0.58, 1.0)],
+	]
+	for i in specs.size():
+		var gate := DomainGate.new()
+		gate.world = self
+		gate.domain_name = String(specs[i][0])
+		gate.element = specs[i][1]
+		gate.position = _far_floor_cell(1000.0 + i * 400.0)
+		add_child(gate)
+		domains.append(gate)
+
+
+func _nearest_domain() -> DomainGate:
+	if player == null:
+		return null
+	var best: DomainGate = null
+	var best_d := 150.0
+	for gate in domains:
+		if not is_instance_valid(gate) or gate.cleared or gate.active:
+			continue
+		var d := player.global_position.distance_to(gate.global_position)
+		if d < best_d:
+			best_d = d
+			best = gate
+	return best
+
+
+func start_domain(gate: DomainGate) -> void:
+	if gate == null or not is_instance_valid(gate) or gate.cleared or gate.active or boss != null:
+		return
+	gate.active = true
+	AudioManager.play_sfx("interact", -4.0)
+	AudioManager.play_sfx("roar", -8.0, 0.8, 0.03)
+	var b := DomainBoss.new()
+	b.world = self
+	b.domain = gate
+	b.boss_name = gate.domain_name
+	b.element = gate.element
+	b.position = _nearest_floor(gate.global_position + Vector2(0, -260))
+	add_child(b)
+	boss = b
+	b.start()
+	hud.show_boss()
+	hud.boss_name.text = gate.domain_name
+	hud.set_boss_mode(true)
+	hud.notify("DOMAIN CHALLENGE  //  " + gate.domain_name, gate.element, 3.2)
+	_hud_objective("DEFEAT " + gate.domain_name, "DOMAIN CHALLENGE  //  THREE PHASES")
+	AudioManager.play_music("domain", 1.2)
+	spawn_ring(gate.global_position, gate.element, 60.0, 980.0, 1.8, 5.0)
+	add_trauma(0.4)
+
+
+func spawn_domain_pylons(b: DomainBoss) -> void:
+	for i in 3:
+		var ang := -PI * 0.5 + TAU * i / 3.0
+		var p := DomainPylon.new()
+		p.world = self
+		p.boss = b
+		p.element = b.element
+		p.position = _nearest_floor(b.global_position + Vector2(cos(ang), sin(ang)) * 280.0)
+		add_child(p)
+		pylons.append(p)
+		b.pylons.append(p)
+		spawn_ring(p.position, b.element, 20.0, 200.0, 0.6, 3.0)
+
+
+func on_domain_boss_died(b: DomainBoss) -> void:
+	if boss == b:
+		boss = null
+	for p in pylons.duplicate():
+		if is_instance_valid(p):
+			p.queue_free()
+	pylons.clear()
+	if hud:
+		hud.hide_boss()
+		hud.set_boss_mode(false)
+	AudioManager.play_music("dive", 2.0)
+	var gate = b.domain
+	if gate and is_instance_valid(gate):
+		gate.active = false
+		gate.cleared = true
+	gain_xp(320.0, b.global_position)
+	GameState.add_resource("crystal", 10)
+	GameState.add_resource("bio", 8)
+	var choices: Array = GameState.roll_boon_choices(1)
+	if choices.size() > 0:
+		GameState.grant_boon(String(choices[0]))
+	for i in 6:
+		var loot := "crystal" if i % 2 == 0 else "bio"
+		spawn_pickup(loot, 1, b.global_position + Vector2(_rng.randf_range(-90, 90), _rng.randf_range(-60, 60)))
+	_refresh_objective()
+	if hud:
+		hud.notify("DOMAIN CLEARED  //  EVOLUTION GRANTED", UI.AMBER, 3.6)
+		if gate:
+			hud.show_location(String(gate.domain_name) + " CLEARED", "DOMAIN COMPLETE")
+
+
+func _spawn_kaiju_roaming() -> void:
+	if gen.enemy_cells.is_empty():
+		return
+	var cell: Vector2i = gen.enemy_cells[0]
+	for c in gen.enemy_cells:
+		if c.y > cell.y:
+			cell = c
+	spawn_kaiju(gen.world_pos(cell))
+
+
+func on_kaiju_aggro(_k: Enemy) -> void:
+	if kaiju_active:
+		return
+	kaiju_active = true
+	AudioManager.play_music("kaiju", 1.0)
+	if hud:
+		hud.show_comms("NEREID // BREACH WARNING", "KAIJU-CLASS LIFEFORM AGGRO. IT CAME UP THROUGH THE SEAM — KILL IT OR RUN.", 5.0)
+		hud.notify("KAIJU AGGRO  //  DOOM PROTOCOL ENGAGED", UI.RED, 3.0)
 
 
 func _nearest_floor(pos: Vector2) -> Vector2:
@@ -626,7 +1569,16 @@ func sonar_pulse(pos: Vector2) -> void:
 	spawn_ring(pos, Color(0.6, 1.0, 0.95), 22.0, 1200.0, 1.5, 4.0)
 	spawn_ring(pos, Color(0.45, 0.9, 1.0), 10.0, 760.0, 1.0, 2.0)
 	_reveal_around(pos, 18.0)
-	hud.notify("SONAR PING  //  CONTACTS REVEALED", UI.VIOLET, 1.8)
+	var shock := GameState.sonar_damage()
+	if shock > 0.0:
+		for e in enemies.duplicate():
+			if is_instance_valid(e) and e.global_position.distance_to(pos) < 540.0:
+				e.take_damage(shock, pos)
+				spawn_ring(e.global_position, Color(0.72, 0.62, 1.0), 12.0, 46.0, 0.35, 2.0)
+		hud.notify("ECHO ARRAY  //  CONTACTS SHOCKED", UI.VIOLET, 2.0)
+		hud.notify("SONAR PING  //  CONTACTS REVEALED", UI.VIOLET, 1.8)
+	else:
+		hud.notify("SONAR PING  //  CONTACTS REVEALED", UI.VIOLET, 1.8)
 
 
 func float_text(pos: Vector2, text: String, color: Color, font_size := 16) -> void:
@@ -670,9 +1622,14 @@ func collect_shard(shard: ResonanceShard) -> void:
 	spawn_ring(shard.global_position, Color(0.6, 1.0, 0.9), 20.0, 420.0, 0.8, 3.0)
 	float_text(shard.global_position, "RESONANCE SHARD", Color(0.6, 1.0, 0.9), 17)
 	GameState.run["stats"]["cores"] = int(GameState.run["stats"].get("cores", 0)) + 1
+	gain_xp(30.0, shard.global_position)
+	if _shard_voice < GameState.SHARD_COMMS.size():
+		hud.show_comms("HALCYON // DR. IMARA VALE", String(GameState.SHARD_COMMS[_shard_voice]), 5.5)
+		_shard_voice += 1
 	if shards_collected >= shards_required:
 		if gate and not gate.is_open:
 			gate.open()
+			gain_xp(45.0)
 			hud.notify("ALL SHARDS RECOVERED  //  DIVE GATE UNSEALED", UI.GREEN, 4.0)
 			AudioManager.play_sfx("upgrade", -2.0)
 			add_trauma(0.3)
@@ -682,12 +1639,40 @@ func collect_shard(shard: ResonanceShard) -> void:
 	GameState.save_run()
 
 
-func on_ore_destroyed(_pos: Vector2) -> void:
-	pass
+func on_ore_destroyed(pos: Vector2) -> void:
+	gain_xp(4.0, pos)
 
 
 func enemy_died(e: Enemy) -> void:
+	if e == null or not is_instance_valid(e):
+		return
+	var kind := e.kind
+	var elite := e.elite
+	var pos := e.global_position
 	enemies.erase(e)
+	var base: float = {"angler": 16.0, "jelly": 12.0, "eel": 22.0, "kaiju": 140.0}.get(kind, 15.0)
+	if elite:
+		base *= 2.5
+	gain_xp(base, pos)
+	if kind == "kaiju":
+		# The doom track fades once the last kaiju is down.
+		var remaining := false
+		for other in enemies:
+			if is_instance_valid(other) and other.kind == "kaiju" and not other._dead:
+				remaining = true
+				break
+		if not remaining:
+			kaiju_active = false
+			AudioManager.play_music("dive", 2.0)
+			if hud:
+				hud.notify("KAIJU DOWN  //  THE SEAM GOES QUIET", UI.CYAN, 3.0)
+	if player and player.alive:
+		var heal := GameState.heal_on_kill()
+		if heal > 0.0:
+			player.heal(heal)
+		var shock := GameState.shockwave_damage()
+		if shock > 0.0:
+			_rupture_shockwave(pos, shock)
 
 
 func on_player_hurt(amount: float) -> void:
@@ -699,6 +1684,9 @@ func on_player_death(pos: Vector2) -> void:
 	if _ended:
 		return
 	_ended = true
+	var iron := GameState.is_iron_dive()
+	var tier := GameState.tier()
+	var cargo := GameState.total_cargo()
 	spawn_explosion(pos, 2.2, Color(1.0, 0.5, 0.3))
 	for i in 5:
 		spawn_explosion(pos + Vector2(_rng.randf_range(-50, 50), _rng.randf_range(-50, 50)), 1.0)
@@ -708,17 +1696,24 @@ func on_player_death(pos: Vector2) -> void:
 	AudioManager.stop_ambience(2.0)
 	var stats: Dictionary = GameState.run.get("stats", {})
 	stats["deaths"] = int(stats.get("deaths", 0)) + 1
+	GameState.run["stats"] = stats
 	_sync_run_state()
-	GameState.save_run()
+	if iron:
+		GameState.save_meta()
+		GameState.delete_run()
+	else:
+		GameState.save_run()
 	await get_tree().create_timer(1.9).timeout
 	if not is_inside_tree():
 		return
 	get_tree().paused = true
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
-	var cause := "NEREID's hull failed at %s metres." % _thousands(int(current_depth))
+	var cause := "NEREID's hull failed at %s metres. Vale's last transmission is still looping in the dark." % _thousands(int(current_depth))
 	if player.o2 <= 0.0:
-		cause = "Oxygen reserves depleted. The pressure finished the hull at %s metres." % _thousands(int(current_depth))
-	game_over.show_result(current_depth, String(info.get("name", "")), int(stats.get("kills", 0)), GameState.total_cargo(), float(stats.get("time", 0.0)), cause)
+		cause = "Oxygen reserves depleted at %s metres. The pressure finished what the trench started." % _thousands(int(current_depth))
+	if iron:
+		cause = "IRON DIVE LOST. The trench keeps NEREID. Your resonance record survives."
+	game_over.show_result(current_depth, String(info.get("name", "")), int(stats.get("kills", 0)), cargo, float(stats.get("time", 0.0)), cause, iron, tier)
 
 
 func on_boss_defeated(pos: Vector2) -> void:
@@ -730,9 +1725,11 @@ func on_boss_defeated(pos: Vector2) -> void:
 	hud.set_boss_mode(false)
 	hud.set_objective("ACTIVATE THE ABYSSAL BEACON", "THE LEVIATHAN IS SILENT")
 	GameState.add_kill()
+	gain_xp(300.0, pos)
 	GameState.save_run()
 	AudioManager.stop_music(3.0)
 	hud.notify("LEVIATHAN DESTROYED  //  THE CORE IS SILENT", UI.GREEN, 4.0)
+	hud.show_comms("HALCYON // DR. IMARA VALE", "It is done. The warden is silent. The lattice is open, NEREID. Come to the beacon. We decide the rest together.", 8.0)
 	add_trauma(1.0)
 	beacon = AbyssalBeacon.new()
 	beacon.world = self
@@ -743,7 +1740,7 @@ func on_boss_defeated(pos: Vector2) -> void:
 		spawn_pickup(_random_pickup_kind(), 1, drop_pos)
 
 
-func _activate_beacon() -> void:
+func _activate_beacon(ending := "ignite") -> void:
 	if beacon == null or _ended:
 		return
 	_ended = true
@@ -756,7 +1753,13 @@ func _activate_beacon() -> void:
 	var stats: Dictionary = (GameState.run.get("stats", {}) as Dictionary).duplicate()
 	stats["cargo"] = GameState.total_cargo()
 	stats["sector_reached"] = sector_index + 1
-	GameState.finish_victory()
+	stats["tier"] = GameState.tier()
+	stats["xp_total"] = GameState.xp_total()
+	stats["boons"] = GameState.boon_total()
+	stats["contract"] = GameState.contract_name()
+	stats["iron"] = GameState.is_iron_dive()
+	stats["ending"] = ending
+	GameState.finish_victory(ending)
 	GameState.save_meta()
 	await get_tree().create_timer(1.8).timeout
 	if not is_inside_tree():
@@ -764,7 +1767,8 @@ func _activate_beacon() -> void:
 	get_tree().paused = true
 	hud.visible = false
 	AudioManager.stop_ambience(1.0)
-	victory.show_result(stats)
+	var cid := "dawn" if ending == "ignite" else "sever"
+	_play_cutscene(cid, func(): victory.show_result(stats, ending))
 
 
 # ---------------------------------------------------------------- UI flow
@@ -777,11 +1781,14 @@ func _hud_objective(text: String, progress: String) -> void:
 func _refresh_objective() -> void:
 	if hud == null:
 		return
+	if open_map:
+		_hud_objective("EXPLORE THE OPEN TRENCH", "FREE DIVE  //  CODEX %d / %d" % [GameState.codex_count(), GameState.CODEX.size()])
+		return
 	if is_boss:
 		if beacon:
-			_hud_objective("ACTIVATE THE ABYSSAL BEACON", "THE CORE IS SILENT")
+			_hud_objective("MAKE THE FINAL CHOICE", "THE WARDEN IS SILENT")
 		elif boss_defeated:
-			_hud_objective("ACTIVATE THE ABYSSAL BEACON", "SIGNAL ACQUIRED")
+			_hud_objective("REACH THE ABYSSAL BEACON", "SIGNAL ACQUIRED")
 		else:
 			_hud_objective("DESTROY THE LEVIATHAN", "THREAT LEVEL  //  EXTREME")
 		return
@@ -792,9 +1799,11 @@ func _refresh_objective() -> void:
 
 
 func get_objective() -> String:
+	if open_map:
+		return "EXPLORE THE OPEN TRENCH"
 	if is_boss:
 		if beacon or boss_defeated:
-			return "ACTIVATE THE ABYSSAL BEACON"
+			return "MAKE THE FINAL CHOICE"
 		return "DESTROY THE LEVIATHAN"
 	if gate and gate.is_open:
 		return "DOCK AT THE DIVE STATION"
@@ -802,9 +1811,11 @@ func get_objective() -> String:
 
 
 func get_progress() -> String:
+	if open_map:
+		return "FREE DIVE  //  CODEX %d / %d  //  NO GATE" % [GameState.codex_count(), GameState.CODEX.size()]
 	if is_boss:
 		if beacon or boss_defeated:
-			return "BEACON AWAITING ACTIVATION"
+			return "THE WARDEN IS SILENT"
 		return "THREAT LEVEL  //  EXTREME"
 	if gate and gate.is_open:
 		return "SECTOR CLEARED  //  GATE UNSEALED"
@@ -830,11 +1841,14 @@ func _on_station_closed() -> void:
 
 func _on_dive_requested() -> void:
 	station.visible = false
-	GameState.advance_sector()
-	get_tree().paused = false
 	_paused = false
 	AudioManager.play_sfx("dive", -2.0)
-	Fader.go_to("res://scenes/World.tscn")
+	GameState.advance_sector()
+	var next_id := "to_%d" % GameState.sector_index()
+	_play_cutscene(next_id, func():
+		get_tree().paused = false
+		Fader.go_to("res://scenes/World.tscn")
+	)
 
 
 func _on_surface_requested() -> void:
@@ -872,6 +1886,9 @@ func _resume() -> void:
 
 
 func _restart_sector() -> void:
+	if GameState.is_iron_dive():
+		_on_surface_requested()
+		return
 	_sync_run_state()
 	GameState.run["hull"] = GameState.max_hull()
 	GameState.run["o2"] = GameState.max_o2()
@@ -882,6 +1899,10 @@ func _restart_sector() -> void:
 
 
 func _retry_sector() -> void:
+	if GameState.run.is_empty():
+		get_tree().paused = false
+		Fader.go_to("res://scenes/MainMenu.tscn")
+		return
 	GameState.run["hull"] = GameState.max_hull()
 	GameState.run["o2"] = GameState.max_o2()
 	GameState.run["battery"] = GameState.max_battery()
@@ -897,6 +1918,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("interact") and not _ended and not _paused:
 		get_viewport().set_input_as_handled()
 		_handle_interact()
+	elif event.is_action_pressed("scan") and not _ended and not _paused:
+		get_viewport().set_input_as_handled()
+		try_scan()
+	elif event.is_action_pressed("map") and not _ended and not _paused:
+		get_viewport().set_input_as_handled()
+		_toggle_map()
 
 
 func _sync_checkpoint() -> void:
@@ -932,12 +1959,14 @@ func is_boss_sector() -> bool:
 
 
 func _random_ore_kind() -> String:
+	# Richer, stranger salvage as the trench deepens.
+	var t := float(sector_index) / maxf(1.0, float(GameState.SECTORS.size() - 1))
 	var r := _rng.randf()
-	match sector_index:
-		0: return "ferrite" if r < 0.62 else ("crystal" if r < 0.8 else "bio")
-		1: return "ferrite" if r < 0.42 else ("crystal" if r < 0.66 else "bio")
-		2: return "ferrite" if r < 0.38 else ("crystal" if r < 0.68 else "bio")
-		_: return "ferrite" if r < 0.28 else ("crystal" if r < 0.64 else "bio")
+	if r < lerpf(0.62, 0.30, t):
+		return "ferrite"
+	if r < lerpf(0.80, 0.62, t):
+		return "crystal"
+	return "bio"
 
 
 func _random_pickup_kind() -> String:

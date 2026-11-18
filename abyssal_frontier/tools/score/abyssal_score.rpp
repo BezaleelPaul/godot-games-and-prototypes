@@ -1,0 +1,707 @@
+<REAPER_PROJECT 0.1 "7.0/win64" 1730000000
+  RIPPLE 0
+  SAMPLERATE 44100 0 0
+  TEMPO 110 4 4
+  <TRACK
+    NAME "menu :: pad"
+    <ITEM
+      POSITION 0.0
+      LENGTH 72.000
+      NAME "pad"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/menu__pad.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "menu :: sub"
+    <ITEM
+      POSITION 0.0
+      LENGTH 72.000
+      NAME "sub"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/menu__sub.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "menu :: bell"
+    <ITEM
+      POSITION 0.0
+      LENGTH 72.000
+      NAME "bell"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/menu__bell.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "menu :: arp"
+    <ITEM
+      POSITION 0.0
+      LENGTH 72.000
+      NAME "arp"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/menu__arp.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "menu :: siren"
+    <ITEM
+      POSITION 0.0
+      LENGTH 72.000
+      NAME "siren"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/menu__siren.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "menu :: whales"
+    <ITEM
+      POSITION 0.0
+      LENGTH 72.000
+      NAME "whales"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/menu__whales.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "menu :: beat"
+    <ITEM
+      POSITION 0.0
+      LENGTH 72.000
+      NAME "beat"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/menu__beat.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "menu :: padhi"
+    <ITEM
+      POSITION 0.0
+      LENGTH 72.000
+      NAME "padhi"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/menu__padhi.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "menu :: bed"
+    <ITEM
+      POSITION 0.0
+      LENGTH 72.000
+      NAME "bed"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/menu__bed.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "dive :: pad"
+    <ITEM
+      POSITION 0.0
+      LENGTH 72.000
+      NAME "pad"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/dive__pad.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "dive :: drone"
+    <ITEM
+      POSITION 0.0
+      LENGTH 72.000
+      NAME "drone"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/dive__drone.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "dive :: heartbeat"
+    <ITEM
+      POSITION 0.0
+      LENGTH 72.000
+      NAME "heartbeat"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/dive__heartbeat.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "dive :: sonar"
+    <ITEM
+      POSITION 0.0
+      LENGTH 72.000
+      NAME "sonar"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/dive__sonar.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "dive :: arp"
+    <ITEM
+      POSITION 0.0
+      LENGTH 72.000
+      NAME "arp"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/dive__arp.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "dive :: kestrel"
+    <ITEM
+      POSITION 0.0
+      LENGTH 72.000
+      NAME "kestrel"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/dive__kestrel.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "dive :: pulse"
+    <ITEM
+      POSITION 0.0
+      LENGTH 72.000
+      NAME "pulse"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/dive__pulse.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "dive :: pulsepad"
+    <ITEM
+      POSITION 0.0
+      LENGTH 72.000
+      NAME "pulsepad"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/dive__pulsepad.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "dive :: leviathan"
+    <ITEM
+      POSITION 0.0
+      LENGTH 72.000
+      NAME "leviathan"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/dive__leviathan.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "dive :: bed"
+    <ITEM
+      POSITION 0.0
+      LENGTH 72.000
+      NAME "bed"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/dive__bed.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "boss :: bass"
+    <ITEM
+      POSITION 0.0
+      LENGTH 52.364
+      NAME "bass"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/boss__bass.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "boss :: drums"
+    <ITEM
+      POSITION 0.0
+      LENGTH 52.364
+      NAME "drums"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/boss__drums.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "boss :: stabs"
+    <ITEM
+      POSITION 0.0
+      LENGTH 52.364
+      NAME "stabs"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/boss__stabs.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "boss :: arp"
+    <ITEM
+      POSITION 0.0
+      LENGTH 52.364
+      NAME "arp"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/boss__arp.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "boss :: lead"
+    <ITEM
+      POSITION 0.0
+      LENGTH 52.364
+      NAME "lead"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/boss__lead.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "boss :: fx"
+    <ITEM
+      POSITION 0.0
+      LENGTH 52.364
+      NAME "fx"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/boss__fx.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "victory :: pad"
+    <ITEM
+      POSITION 0.0
+      LENGTH 48.000
+      NAME "pad"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/victory__pad.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "victory :: piano"
+    <ITEM
+      POSITION 0.0
+      LENGTH 48.000
+      NAME "piano"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/victory__piano.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "victory :: glitter"
+    <ITEM
+      POSITION 0.0
+      LENGTH 48.000
+      NAME "glitter"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/victory__glitter.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "victory :: voice"
+    <ITEM
+      POSITION 0.0
+      LENGTH 48.000
+      NAME "voice"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/victory__voice.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "victory :: bell"
+    <ITEM
+      POSITION 0.0
+      LENGTH 48.000
+      NAME "bell"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/victory__bell.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "victory :: sub"
+    <ITEM
+      POSITION 0.0
+      LENGTH 48.000
+      NAME "sub"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/victory__sub.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "victory :: beat"
+    <ITEM
+      POSITION 0.0
+      LENGTH 48.000
+      NAME "beat"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/victory__beat.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "victory :: bed"
+    <ITEM
+      POSITION 0.0
+      LENGTH 48.000
+      NAME "bed"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/victory__bed.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "story :: pad"
+    <ITEM
+      POSITION 0.0
+      LENGTH 64.000
+      NAME "pad"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/story__pad.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "story :: heartbeat"
+    <ITEM
+      POSITION 0.0
+      LENGTH 64.000
+      NAME "heartbeat"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/story__heartbeat.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "story :: piano"
+    <ITEM
+      POSITION 0.0
+      LENGTH 64.000
+      NAME "piano"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/story__piano.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "story :: lullaby"
+    <ITEM
+      POSITION 0.0
+      LENGTH 64.000
+      NAME "lullaby"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/story__lullaby.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "story :: fx"
+    <ITEM
+      POSITION 0.0
+      LENGTH 64.000
+      NAME "fx"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/story__fx.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "story :: padhi"
+    <ITEM
+      POSITION 0.0
+      LENGTH 64.000
+      NAME "padhi"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/story__padhi.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "story :: bed"
+    <ITEM
+      POSITION 0.0
+      LENGTH 64.000
+      NAME "bed"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/story__bed.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "kaiju :: guitar"
+    <ITEM
+      POSITION 0.0
+      LENGTH 63.158
+      NAME "guitar"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/kaiju__guitar.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "kaiju :: bass"
+    <ITEM
+      POSITION 0.0
+      LENGTH 63.158
+      NAME "bass"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/kaiju__bass.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "kaiju :: drums"
+    <ITEM
+      POSITION 0.0
+      LENGTH 63.158
+      NAME "drums"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/kaiju__drums.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "kaiju :: lead"
+    <ITEM
+      POSITION 0.0
+      LENGTH 63.158
+      NAME "lead"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/kaiju__lead.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "kaiju :: choir"
+    <ITEM
+      POSITION 0.0
+      LENGTH 63.158
+      NAME "choir"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/kaiju__choir.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "kaiju :: fx"
+    <ITEM
+      POSITION 0.0
+      LENGTH 63.158
+      NAME "fx"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/kaiju__fx.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "domain :: strings"
+    <ITEM
+      POSITION 0.0
+      LENGTH 66.207
+      NAME "strings"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/domain__strings.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "domain :: choir"
+    <ITEM
+      POSITION 0.0
+      LENGTH 66.207
+      NAME "choir"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/domain__choir.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "domain :: piano"
+    <ITEM
+      POSITION 0.0
+      LENGTH 66.207
+      NAME "piano"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/domain__piano.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "domain :: drums"
+    <ITEM
+      POSITION 0.0
+      LENGTH 66.207
+      NAME "drums"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/domain__drums.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "domain :: guitar"
+    <ITEM
+      POSITION 0.0
+      LENGTH 66.207
+      NAME "guitar"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/domain__guitar.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "domain :: lead"
+    <ITEM
+      POSITION 0.0
+      LENGTH 66.207
+      NAME "lead"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/domain__lead.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "domain :: fx"
+    <ITEM
+      POSITION 0.0
+      LENGTH 66.207
+      NAME "fx"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/domain__fx.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "ambience :: bed"
+    <ITEM
+      POSITION 0.0
+      LENGTH 30.000
+      NAME "bed"
+      SOFFS 0
+      PLAYRATE 1 1 0 -1 0 0.0025
+      <SOURCE WAVE
+        FILE "stems/ambience__bed.wav"
+      >
+    >
+  >
+>

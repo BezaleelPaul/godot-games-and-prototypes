@@ -12,6 +12,8 @@ var root: Control
 var cards_box: GridContainer
 var resource_row: HBoxContainer
 var stats_label: Label
+var resonance_label: Label
+var boon_label: Label
 var dive_button: Button
 var sector_label: Label
 
@@ -78,8 +80,18 @@ func _build() -> void:
 	stats_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	stats_label.custom_minimum_size = Vector2(290, 0)
 	left.add_child(stats_label)
+	left.add_child(UI.hsep(Color(0.2, 0.5, 0.52, 0.22)))
+	left.add_child(UI.label("RESONANCE PROFILE", 14, UI.VIOLET, UI.BODY_BOLD))
+	resonance_label = UI.label("", 13, Color(0.68, 0.74, 0.92), UI.BODY_MEDIUM)
+	resonance_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	resonance_label.custom_minimum_size = Vector2(290, 0)
+	left.add_child(resonance_label)
+	boon_label = UI.label("", 12, UI.VIOLET, UI.BODY_BOLD)
+	boon_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	boon_label.custom_minimum_size = Vector2(290, 0)
+	left.add_child(boon_label)
 	left.add_child(UI.spacer(4))
-	var note := UI.body("Dive stations fully repair the hull, recharge the reactor and refill oxygen. Upgrades are permanent for this dive.", 14, Color(0.52, 0.68, 0.70))
+	var note := UI.body("Dive stations fully repair the hull, recharge the reactor and refill oxygen. Salvage upgrades are permanent for this dive. Resonance evolutions persist until the run ends.", 14, Color(0.52, 0.68, 0.70))
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.custom_minimum_size = Vector2(290, 0)
 	left.add_child(note)
@@ -177,6 +189,15 @@ func _refresh() -> void:
 		GameState.format_time(float(stats.get("time", 0.0))),
 		int(stats.get("cores", 0)),
 	]
+	resonance_label.text = "SURGE  %02d   //   %d / %d RES\nTOTAL EARNED  %d\nCONTRACT  %s%s" % [
+		GameState.tier(),
+		int(GameState.xp()),
+		int(GameState.xp_next()),
+		int(GameState.xp_total()),
+		GameState.contract_name(),
+		"   //   IRON DIVE" if GameState.is_iron_dive() else "",
+	]
+	boon_label.text = "EVOLUTIONS  //  " + GameState.boon_summary(5)
 	var next_index := mini(GameState.sector_index() + 1, GameState.SECTORS.size() - 1)
 	var next_info: Dictionary = GameState.SECTORS[next_index]
 	sector_label.text = "NEXT: %s // %s M" % [next_info["code"], _thousands(int(next_info["depth_start"]))]

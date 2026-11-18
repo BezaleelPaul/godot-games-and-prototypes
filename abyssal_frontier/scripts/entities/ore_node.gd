@@ -27,16 +27,19 @@ func _ready() -> void:
 	add_child(shape)
 	_sprite = Sprite2D.new()
 	_sprite.texture = TEX_ORE
-	_sprite.hframes = 3
-	_sprite.frame = {"ferrite": 0, "crystal": 1, "bio": 2}.get(kind, 0)
+	_sprite.hframes = 9
+	var kind_index: int = {"ferrite": 0, "crystal": 1, "bio": 2}.get(kind, 0)
+	var variant := int(fmod(absf(position.x * 0.73 + position.y * 0.41), 3.0))
+	_sprite.frame = kind_index * 3 + variant
 	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	_sprite.scale = Vector2(2.0, 2.0)
+	_sprite.scale = Vector2.ONE * (1.75 + fmod(absf(position.x * 0.19 + position.y * 0.07), 0.5))
+	_sprite.flip_h = variant == 1
 	_sprite.show_behind_parent = true
 	_sprite.material = Fx.unshaded()
 	add_child(_sprite)
 	max_health = 26.0 + float(world.sector_index if world else 0) * 8.0
 	health = max_health
-	rotation = _seed
+	rotation = fmod(_seed, 0.44) - 0.22
 
 
 func _process(delta: float) -> void:

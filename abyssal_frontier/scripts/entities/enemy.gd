@@ -5,8 +5,12 @@ extends CharacterBody2D
 const TEX_ANGLER := preload("res://assets/textures/angler.png")
 const TEX_JELLY := preload("res://assets/textures/jelly.png")
 const TEX_EEL := preload("res://assets/textures/eel.png")
+const TEX_KAIJU := preload("res://assets/textures/kaiju.png")
 
 var kind := "angler"
+var elite := false
+var size_scale := 1.0
+var variant := -1
 var world = null
 var player: Player = null
 
@@ -33,7 +37,9 @@ var _aggro := false
 var _growl_cd := 0.0
 var _dead := false
 var _spawn_anim := 0.0
+var _tint := Color(1, 1, 1)
 var _sprite: Sprite2D
+var _shape: CollisionShape2D
 
 
 func _ready() -> void:
@@ -41,6 +47,11 @@ func _ready() -> void:
 	collision_mask = 0
 	motion_mode = MOTION_MODE_FLOATING
 	z_index = 6
+	# Individual variation: no two predators are the same size.
+	if size_scale == 1.0:
+		size_scale = randf_range(0.9, 1.08)
+	if variant < 0:
+		variant = randi() % 3
 	_home = position
 	_time = randf() * 10.0
 	_wander_timer = randf_range(0.5, 2.0)
@@ -52,23 +63,34 @@ func _ready() -> void:
 	circle.radius = body_radius
 	shape.shape = circle
 	add_child(shape)
+	_shape = shape
 
 	_sprite = Sprite2D.new()
 	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	_sprite.scale = Vector2(2.0, 2.0)
+	_sprite.scale = Vector2(2.0, 2.0) * size_scale
 	_sprite.show_behind_parent = true
 	_sprite.material = Fx.unshaded()
 	match kind:
 		"jelly":
 			_sprite.texture = TEX_JELLY
-			_sprite.hframes = 4
+			_sprite.hframes = 12
 		"eel":
 			_sprite.texture = TEX_EEL
-			_sprite.hframes = 4
+			_sprite.hframes = 12
+		"kaiju":
+			_sprite.texture = TEX_KAIJU
+			_sprite.hframes = 9
+			_sprite.scale = Vector2(1.7, 1.7) * size_scale
 		_:
 			_sprite.texture = TEX_ANGLER
-			_sprite.hframes = 2
+			_sprite.hframes = 6
 	add_child(_sprite)
+	# Only radial jellies may mirror; directional predators must keep their
+	# head aligned with the node's rotation toward movement.
+	_sprite.flip_h = kind == "jelly" and randf() < 0.5
+	var tone := randf_range(-0.05, 0.05)
+	_tint = Color(1.0 + tone, 1.0, 1.0 - tone * 0.6)
+	_sprite.modulate = _tint
 
 	var scale_up := 1.0 + float(world.sector_index if world else 0) * 0.20
 	var dmg_up := 1.0 + float(world.sector_index if world else 0) * 0.16
@@ -85,12 +107,48 @@ func _ready() -> void:
 			contact_damage = 15.0 * dmg_up
 			aggro_radius = 500.0
 			body_radius = 18.0
+		"kaiju":
+			max_health = 360.0 * scale_up
+			speed = 82.0
+			contact_damage = 26.0 * dmg_up
+			aggro_radius = 900.0
+			body_radius = 54.0
 		_:
 			max_health = 42.0 * scale_up
 			speed = 140.0
 			contact_damage = 11.0 * dmg_up
 			aggro_radius = 560.0
 			body_radius = 20.0
+	# Descent contract pressure.
+	max_health *= GameState.enemy_hp_mult()
+	contact_damage *= GameState.enemy_damage_mult()
+	if elite:
+		max_health *= 2.3
+		contact_damage *= 1.35
+		speed *= 1.12
+		aggro_radius *= 1.3
+		body_radius += 6.0
+		if _sprite:
+			_sprite.scale = Vector2(2.4, 2.4) * size_scale
+	# The biome shapes its predators.
+	if world:
+		match String(world.biome):
+			"kelp":
+				aggro_radius *= 0.62
+				speed *= 1.15
+			"rift":
+				speed *= 1.12
+				max_health *= 0.9
+			"void":
+				aggro_radius *= 1.6
+				speed *= 0.88
+			"crystal":
+				aggro_radius *= 1.12
+	# Apex individuals: physically larger, far more hull.
+	body_radius *= size_scale
+	max_health *= size_scale
+	if _shape and _shape.shape is CircleShape2D:
+		(_shape.shape as CircleShape2D).radius = body_radius
 	health = max_health
 	rotation = _facing.angle()
 	scale = Vector2(0.2, 0.2)
@@ -118,12 +176,14 @@ func _process(delta: float) -> void:
 
 	var d := global_position.distance_to(player.global_position)
 	var light_factor := 1.28 if player.lights_on else 0.82
-	var aggro := aggro_radius * light_factor
+	var aggro := aggro_radius * light_factor * GameState.aggro_mult()
 	match kind:
 		"jelly":
 			_jelly(delta, d)
 		"eel":
 			_eel(delta, d, aggro)
+		"kaiju":
+			_kaiju(delta, d, aggro)
 		_:
 			_angler(delta, d, aggro)
 
@@ -144,14 +204,16 @@ func _process(delta: float) -> void:
 		rotation = lerp_angle(rotation, _facing.angle(), clampf(delta * 5.0, 0.0, 1.0))
 	if _sprite:
 		_sprite.position = Vector2(0, sin(_time * 1.8) * 1.2)
-		_sprite.modulate = Color(1, 1, 1).lerp(Color(1.0, 0.55, 0.45), _flash)
+		_sprite.modulate = _tint.lerp(Color(1.0, 0.55, 0.45), _flash)
 		match kind:
 			"jelly":
-				_sprite.frame = int(_time * 4.0) % 4
+				_sprite.frame = variant * 4 + int(_time * 4.0) % 4
 			"eel":
-				_sprite.frame = int(_time * 7.0) % 4
+				_sprite.frame = variant * 4 + int(_time * 7.0) % 4
+			"kaiju":
+				_sprite.frame = variant * 3 + int(_time * 2.2) % 3
 			_:
-				_sprite.frame = int(_time * 3.0) % 2
+				_sprite.frame = variant * 2 + int(_time * 3.0) % 2
 
 	# Contact damage.
 	if d < body_radius + 19.0 and _attack_cd <= 0.0:
@@ -177,7 +239,21 @@ func _move_manual(delta: float) -> void:
 			global_position = ny
 			velocity.x *= -0.2
 		else:
-			velocity = velocity.rotated(randf_range(-1.2, 1.2))
+			# Both axes blocked: steer around the corner instead of freezing.
+			var heading := velocity.normalized()
+			if heading.length() < 0.1:
+				heading = Vector2.RIGHT.rotated(randf() * TAU)
+			var best := heading
+			var best_score := -2.0
+			var probe := maxf(14.0, minf(body_radius * 0.8, 24.0))
+			for i in 8:
+				var dir := heading.rotated(i * TAU / 8.0)
+				if not _blocked(global_position + dir * probe):
+					var score := dir.dot(heading)
+					if score > best_score:
+						best_score = score
+						best = dir
+			velocity = best * velocity.length()
 	else:
 		global_position = next
 
@@ -185,7 +261,9 @@ func _move_manual(delta: float) -> void:
 func _blocked(pos: Vector2) -> bool:
 	if world == null or world.gen == null:
 		return false
-	var r := body_radius * 0.72
+	# Cap the probe radius: huge creatures may overlap walls visually, but their
+	# centre must be able to pass through one-cell corridors or they freeze.
+	var r := minf(body_radius * 0.72, 18.0)
 	for off in [Vector2.ZERO, Vector2(r, 0), Vector2(-r, 0), Vector2(0, r), Vector2(0, -r)]:
 		if world.gen.is_wall_at(pos + off):
 			return true
@@ -199,7 +277,11 @@ func _angler(delta: float, d: float, aggro: float) -> void:
 			if _growl_cd <= 0.0:
 				_growl_cd = 5.0
 				AudioManager.play_sfx("roar", -22.0, 1.6, 0.05)
-		var to := (player.global_position - global_position).normalized()
+		var to := Vector2.ZERO
+		if world:
+			to = world.nav_dir(global_position)
+		if to.length() < 0.1:
+			to = (player.global_position - global_position).normalized()
 		var wobble := to.orthogonal() * sin(_time * 4.0) * 0.32
 		velocity = (to + wobble).normalized() * speed
 	else:
@@ -231,7 +313,12 @@ func _eel(delta: float, d: float, aggro: float) -> void:
 	match _state:
 		"windup":
 			velocity = velocity.move_toward(Vector2.ZERO, 900.0 * delta)
-			_facing = (player.global_position - global_position).normalized()
+			var aim := Vector2.ZERO
+			if world:
+				aim = world.nav_dir(global_position)
+			if aim.length() < 0.1:
+				aim = (player.global_position - global_position).normalized()
+			_facing = aim
 			if _state_timer <= 0.0:
 				_state = "lunge"
 				_state_timer = 0.34
@@ -257,6 +344,55 @@ func _eel(delta: float, d: float, aggro: float) -> void:
 			else:
 				_aggro = false
 				_wander(delta, 0.7)
+
+
+func _kaiju(delta: float, d: float, aggro: float) -> void:
+	_state_timer -= delta
+	match _state:
+		"windup":
+			velocity = velocity.move_toward(Vector2.ZERO, 320.0 * delta)
+			_facing = (player.global_position - global_position).normalized()
+			rotation = lerp_angle(rotation, _facing.angle(), delta * 2.0)
+			if _state_timer <= 0.0:
+				_state = "lunge"
+				_state_timer = 0.7
+				velocity = _facing * 620.0
+				AudioManager.play_sfx("roar", -10.0, 0.8, 0.04)
+				if world:
+					world.add_trauma(0.35)
+		"lunge":
+			velocity = velocity.move_toward(_facing * 620.0, 900.0 * delta)
+			if _state_timer <= 0.0:
+				_state = "recover"
+				_state_timer = 1.4
+		"recover":
+			velocity = velocity.move_toward(Vector2.ZERO, 260.0 * delta)
+			if _state_timer <= 0.0:
+				_state = "patrol"
+				_state_timer = 2.2
+				_attack_cd = 3.5
+		_:
+			if d < aggro:
+				if not _aggro:
+					_aggro = true
+					if world:
+						world.on_kaiju_aggro(self)
+						world.add_trauma(0.5)
+					AudioManager.play_sfx("roar", -8.0, 0.65, 0.04)
+				if d < 720.0 and _attack_cd <= 0.0:
+					_state = "windup"
+					_state_timer = 0.85
+					AudioManager.play_sfx("alarm", -12.0, 0.8, 0.04)
+				else:
+					var to := Vector2.ZERO
+					if world:
+						to = world.nav_dir(global_position)
+					if to.length() < 0.1:
+						to = (player.global_position - global_position).normalized()
+					velocity = velocity.move_toward(to * speed, 240.0 * delta)
+			else:
+				_aggro = false
+				_wander(delta, 0.45)
 
 
 func _wander(delta: float, speed_mult: float) -> void:
@@ -302,6 +438,8 @@ func _die() -> void:
 			"eel":
 				rolls = ["crystal", "crystal", "bio", "ferrite"]
 		var drops := 1 + (1 if randf() < 0.55 else 0)
+		if elite:
+			drops += 2
 		for i in drops:
 			var r: String = rolls[randi() % rolls.size()]
 			if r == "o2" or r == "battery":
@@ -317,12 +455,22 @@ func _blood_color() -> Color:
 	match kind:
 		"jelly": return Color(0.5, 0.7, 1.0)
 		"eel": return Color(0.8, 0.95, 0.7)
+		"kaiju": return Color(1.0, 0.32, 0.24)
 		_: return Color(1.0, 0.55, 0.4)
 
 
 func _draw() -> void:
 	if world and world.sonar_time > 0.0:
 		draw_arc(Vector2.ZERO, body_radius + 14.0, 0, TAU, 24, Color(0.6, 1.0, 0.95, 0.55), 2.0, true)
+	if elite:
+		var gold := Color(1.0, 0.78, 0.32)
+		var pulse := 0.45 + 0.25 * sin(_time * 5.0)
+		draw_arc(Vector2.ZERO, body_radius + 20.0, 0, TAU, 26, Color(gold.r, gold.g, gold.b, pulse), 2.0, true)
+		draw_circle(Vector2.ZERO, body_radius + 26.0, Color(gold.r, gold.g, gold.b, 0.035))
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(-10, -body_radius - 34), Vector2(0, -body_radius - 46),
+			Vector2(10, -body_radius - 34), Vector2(0, -body_radius - 38),
+		]), gold)
 	if _flash > 0.0:
 		draw_circle(Vector2.ZERO, body_radius + 5.0, Color(1, 1, 1, 0.10 * _flash))
 	if health < max_health:
@@ -343,6 +491,13 @@ func _draw() -> void:
 			var a := Vector2(cos(ang), sin(ang)) * 26.0
 			var b := Vector2(cos(ang + 0.3), sin(ang + 0.3)) * (62.0 + _pulse * 34.0)
 			draw_line(a, b, Color(0.7, 0.95, 1.0, _pulse * 0.55), 1.5, true)
+	# Kaiju charge telegraph.
+	if kind == "kaiju" and _state == "windup":
+		var ka := Color(1.0, 0.30, 0.20, 0.45 + 0.35 * sin(_time * 16.0))
+		draw_line(Vector2(40, 0), Vector2(300, 0), ka, 4.0)
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(40, -18), Vector2(320, 0), Vector2(40, 18)
+		]), Color(1.0, 0.24, 0.16, 0.06))
 	# Eel lunge telegraph.
 	if kind == "eel" and _state == "windup":
 		var a2 := Color(1.0, 0.25, 0.25, 0.5 + 0.3 * sin(_time * 20.0))

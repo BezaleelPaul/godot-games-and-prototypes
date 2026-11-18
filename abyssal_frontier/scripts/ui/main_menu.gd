@@ -3,8 +3,12 @@ extends Control
 
 var _settings: SettingsPanel
 var _help: HowToPlayPanel
+var _briefing: DiveBriefing
+var _archive: ArchivePanel
 var _settings_host: Control
 var _help_host: Control
+var _briefing_host: Control
+var _archive_host: Control
 var _confirm_layer: Control
 var _confirm_cancel: Button
 var _continue_button: Button
@@ -12,6 +16,7 @@ var _new_button: Button
 var _save_note: Label
 var _glow: Label
 var _signal_label: Label
+var _confirm_action := "dive"
 
 
 func _ready() -> void:
@@ -69,7 +74,7 @@ func _build() -> void:
 	line.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	left.add_child(line)
 	left.add_child(UI.spacer(14))
-	var tag := UI.body("Descend 5,000 metres. Survive the dark.\nIgnite the beacon.", 20, Color(0.58, 0.78, 0.80))
+	var tag := UI.body("Descend 8,000 metres. Survive nine biomes.\nDecide what the trench becomes.", 20, Color(0.58, 0.78, 0.80))
 	tag.add_theme_constant_override("line_spacing", 4)
 	left.add_child(tag)
 	left.add_child(UI.spacer(30))
@@ -78,6 +83,9 @@ func _build() -> void:
 	new_btn.pressed.connect(_on_new_dive)
 	left.add_child(new_btn)
 	_new_button = new_btn
+	var open_btn := UI.button("OPEN MAP  //  FREE DIVE", UI.AMBER, 320, 44, 19)
+	open_btn.pressed.connect(_on_open_map)
+	left.add_child(open_btn)
 
 	_continue_button = UI.button("CONTINUE DIVE", UI.AMBER, 320, 44, 19)
 	_continue_button.pressed.connect(_on_continue)
@@ -86,16 +94,19 @@ func _build() -> void:
 	left.add_child(_save_note)
 	left.add_child(UI.spacer(10))
 
-	var help_btn := UI.button("FIELD MANUAL", UI.CYAN_DIM, 320, 42, 18)
+	var help_btn := UI.button("FIELD MANUAL", UI.CYAN_DIM, 320, 38, 17)
 	help_btn.pressed.connect(_on_help)
 	left.add_child(help_btn)
-	var set_btn := UI.button("SYSTEM CONFIG", UI.CYAN_DIM, 320, 42, 18)
+	var archive_btn := UI.button("HALCYON ARCHIVE", UI.VIOLET, 320, 38, 17)
+	archive_btn.pressed.connect(_on_archive)
+	left.add_child(archive_btn)
+	var set_btn := UI.button("SYSTEM CONFIG", UI.CYAN_DIM, 320, 38, 17)
 	set_btn.pressed.connect(_on_settings)
 	left.add_child(set_btn)
-	var quit_btn := UI.button("QUIT TO DESKTOP", UI.MUTED, 320, 42, 18)
+	var quit_btn := UI.button("QUIT TO DESKTOP", UI.MUTED, 320, 38, 17)
 	quit_btn.pressed.connect(_quit_game)
 	left.add_child(quit_btn)
-	left.add_child(UI.spacer(18))
+	left.add_child(UI.spacer(12))
 
 	var stats := UI.label(_meta_line(), 15, Color(0.44, 0.63, 0.66), UI.BODY_MEDIUM)
 	left.add_child(stats)
@@ -111,10 +122,10 @@ func _build() -> void:
 	stack.size_flags_vertical = Control.SIZE_SHRINK_END
 	stack.custom_minimum_size = Vector2(290, 0)
 	row.add_child(stack)
-	_signal_label = UI.label("● SIGNAL SOURCE // 5,000 M", 14, UI.RED, UI.BODY_BOLD)
+	_signal_label = UI.label("● SIGNAL SOURCE // 8,000 M", 14, UI.RED, UI.BODY_BOLD)
 	_signal_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	stack.add_child(_signal_label)
-	var version := UI.label("NEREID CLASS SUBMERSIBLE\nBUILD 1.1.0 // GODOT 4.7", 13, Color(0.35, 0.50, 0.53), UI.BODY_FONT)
+	var version := UI.label("NEREID CLASS SUBMERSIBLE\nBUILD 1.2.0 // GODOT 4.7", 13, Color(0.35, 0.50, 0.53), UI.BODY_FONT)
 	version.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	version.add_theme_constant_override("line_spacing", 2)
 	stack.add_child(version)
@@ -126,6 +137,15 @@ func _build() -> void:
 	_help = HowToPlayPanel.new()
 	_help.closed.connect(_on_overlay_closed)
 	_help_host = _make_overlay_host(_help)
+
+	_briefing = DiveBriefing.new()
+	_briefing.begin_requested.connect(_on_briefing_begin)
+	_briefing.cancelled.connect(_on_overlay_closed)
+	_briefing_host = _make_overlay_host(_briefing)
+
+	_archive = ArchivePanel.new()
+	_archive.closed.connect(_on_overlay_closed)
+	_archive_host = _make_overlay_host(_archive)
 
 	_build_confirm()
 	_refresh_save_state()
@@ -150,10 +170,11 @@ func _make_overlay_host(panel: Control) -> Control:
 
 
 func _meta_line() -> String:
-	var r := "BEST DEPTH %s M   //   DIVES %d   //   KILLS %d   //   VICTORIES %d" % [
+	var r := "BEST DEPTH %s M   //   DIVES %d   //   KILLS %d   //   SURGE %02d   //   VICTORIES %d" % [
 		_thousands(float(GameState.meta.get("best_depth", 0))),
 		int(GameState.meta.get("runs", 0)),
 		int(GameState.meta.get("kills", 0)),
+		int(GameState.meta.get("best_tier", 0)),
 		int(GameState.meta.get("victories", 0)),
 	]
 	return r
@@ -177,10 +198,16 @@ func _refresh_save_state() -> void:
 	if has:
 		var data: Variant = GameState._read_json(GameState.save_path)
 		if data is Dictionary:
-			var idx := clampi(int(data.get("sector", 0)), 0, GameState.SECTORS.size() - 1)
-			var sector: Dictionary = GameState.SECTORS[idx]
-			_continue_button.text = "CONTINUE  //  %s" % sector["code"]
-			_save_note.text = "%s  —  %s" % [sector["name"], _thousands(float(data.get("stats", {}).get("depth", sector["depth_start"]))) + " M"]
+			if String(data.get("mode", "dive")) == "open":
+				_continue_button.text = "CONTINUE  //  FREE DIVE"
+				_save_note.text = "THE OPEN TRENCH  —  %s M  //  FREE EXPLORATION" % _thousands(float(data.get("stats", {}).get("depth", 0.0)))
+			else:
+				var idx := clampi(int(data.get("sector", 0)), 0, GameState.SECTORS.size() - 1)
+				var sector: Dictionary = GameState.SECTORS[idx]
+				_continue_button.text = "CONTINUE  //  %s" % sector["code"]
+				var contract := GameState.contract_def(String(data.get("contract", "standard")))
+				var iron_note := "  //  IRON" if bool(data.get("iron", false)) else ""
+				_save_note.text = "%s  —  %s M  //  %s%s" % [sector["name"], _thousands(float(data.get("stats", {}).get("depth", sector["depth_start"]))), String(contract.get("name", "STANDARD DESCENT")), iron_note]
 		else:
 			_continue_button.text = "CONTINUE DIVE"
 			_save_note.text = "A dive is in progress."
@@ -199,13 +226,36 @@ func _animate() -> void:
 
 
 func _on_new_dive() -> void:
+	_confirm_action = "dive"
 	if GameState.has_save():
 		_confirm_layer.visible = true
 		AudioManager.play_sfx("click", -2.0)
 		if _confirm_cancel:
 			_confirm_cancel.grab_focus.call_deferred()
 	else:
-		_launch_new()
+		_open_briefing()
+
+
+func _on_open_map() -> void:
+	_confirm_action = "open"
+	if GameState.has_save():
+		_confirm_layer.visible = true
+		AudioManager.play_sfx("click", -2.0)
+		if _confirm_cancel:
+			_confirm_cancel.grab_focus.call_deferred()
+	else:
+		_launch_open()
+
+
+func _launch_open() -> void:
+	AudioManager.play_sfx("dive", -2.0)
+	GameState.start_open_map()
+	Fader.go_to("res://scenes/World.tscn")
+
+
+func _open_briefing() -> void:
+	_briefing_host.visible = true
+	_briefing.open()
 
 
 func _quit_game() -> void:
@@ -217,9 +267,23 @@ func _quit_game() -> void:
 
 
 func _launch_new() -> void:
-	GameState.start_new_run()
 	AudioManager.play_sfx("dive", -2.0)
+	_begin_dive("standard", false)
+
+
+func _on_briefing_begin(contract_id: String, iron: bool) -> void:
+	AudioManager.play_sfx("dive", -2.0)
+	_begin_dive(contract_id, iron)
+
+
+func _begin_dive(contract_id: String, iron: bool) -> void:
+	GameState.start_new_run(contract_id, iron)
 	Fader.go_to("res://scenes/World.tscn")
+
+
+func _on_archive() -> void:
+	_archive_host.visible = true
+	_archive.open()
 
 
 func _on_continue() -> void:
@@ -246,6 +310,8 @@ func _on_help() -> void:
 func _on_overlay_closed() -> void:
 	_settings_host.visible = false
 	_help_host.visible = false
+	_briefing_host.visible = false
+	_archive_host.visible = false
 	if _new_button:
 		_new_button.grab_focus.call_deferred()
 
@@ -285,7 +351,10 @@ func _build_confirm() -> void:
 	var go := UI.button("ABANDON & DIVE", UI.RED, 260, 44, 18)
 	go.pressed.connect(func():
 		_confirm_layer.visible = false
-		_launch_new()
+		if _confirm_action == "open":
+			_launch_open()
+		else:
+			_open_briefing()
 	)
 	row.add_child(cancel)
 	row.add_child(go)
@@ -298,6 +367,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		if _confirm_layer and _confirm_layer.visible:
 			_confirm_layer.visible = false
+			get_viewport().set_input_as_handled()
+		elif _briefing_host and _briefing_host.visible:
+			_briefing_host.visible = false
+			get_viewport().set_input_as_handled()
+		elif _archive_host and _archive_host.visible:
+			_archive._close()
 			get_viewport().set_input_as_handled()
 		elif _settings.visible:
 			_settings._close()
