@@ -40,6 +40,7 @@ var hint_label: Label
 var comms_panel: PanelContainer
 var comms_speaker: Label
 var comms_text: Label
+var comms_portrait: TextureRect
 var toast_box: VBoxContainer
 var boss_root: VBoxContainer
 var boss_bar: ProgressBar
@@ -324,16 +325,29 @@ func _build() -> void:
 	comms_sb.content_margin_top = 8
 	comms_sb.content_margin_bottom = 8
 	comms_panel.add_theme_stylebox_override("panel", comms_sb)
+	comms_panel.custom_minimum_size = Vector2(760, 0)
 	comms_panel.visible = false
 	comms_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(comms_panel)
+	var crow := HBoxContainer.new()
+	crow.add_theme_constant_override("separation", 10)
+	comms_panel.add_child(crow)
+	comms_portrait = TextureRect.new()
+	comms_portrait.custom_minimum_size = Vector2(64, 64)
+	comms_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	comms_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	comms_portrait.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	comms_portrait.visible = false
+	crow.add_child(comms_portrait)
 	var cvbox := UI.vbox(2)
-	comms_panel.add_child(cvbox)
+	cvbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	crow.add_child(cvbox)
 	comms_speaker = UI.label("HALCYON // DR. IMARA VALE", 10, UI.VIOLET, UI.BODY_BOLD)
 	cvbox.add_child(comms_speaker)
 	comms_text = UI.body("", 15, Color(0.74, 0.82, 0.92))
 	comms_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	comms_text.custom_minimum_size = Vector2(720, 0)
+	comms_text.custom_minimum_size = Vector2(0, 0)
+	comms_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cvbox.add_child(comms_text)
 
 	# Notifications.
@@ -527,6 +541,14 @@ func show_hint(text: String, duration := 4.0) -> void:
 
 func show_comms(speaker: String, text: String, duration := 7.0) -> void:
 	comms_speaker.text = speaker.to_upper()
+	var who := ""
+	if speaker.findn("VALE") >= 0:
+		who = "vale"
+	elif speaker.findn("KESTREL") >= 0:
+		who = "kestrel"
+	var path := "res://assets/portraits/%s_0.png" % who
+	comms_portrait.texture = load(path) if who != "" and ResourceLoader.exists(path) else null
+	comms_portrait.visible = comms_portrait.texture != null
 	comms_text.text = text
 	comms_panel.visible = true
 	comms_panel.modulate.a = 0.0
