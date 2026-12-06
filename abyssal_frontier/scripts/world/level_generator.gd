@@ -105,7 +105,7 @@ func _generate_cave() -> void:
 	points.append(exit_cell)
 
 	for i in range(points.size() - 1):
-		_carve_corridor(points[i], points[i + 1], rng.randi_range(1, 2))
+		_carve_corridor(points[i], points[i + 1], rng.randi_range(2, 3))
 		_carve_room(points[i + 1], rng.randi_range(1, 3))
 
 	# Extra loop corridors make the cave less linear.
@@ -114,7 +114,7 @@ func _generate_cave() -> void:
 		var a: Vector2i = points[rng.randi_range(1, points.size() - 2)]
 		var b: Vector2i = points[rng.randi_range(1, points.size() - 2)]
 		if a != b:
-			_carve_corridor(a, b, 1)
+			_carve_corridor(a, b, 2)
 
 	# Tectonic ravines: long, meandering trenches that cut the cave in two and
 	# give the map a sense of scale instead of a corridor snake.

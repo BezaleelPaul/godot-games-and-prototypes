@@ -8,6 +8,8 @@ signal fired()
 signal sonar_fired()
 
 const BASE_SPEED := 255.0
+const HULL_HALF := 38.0
+const HULL_RADIUS := 21.0
 const ACCEL := 1050.0
 const FRICTION := 520.0
 const BOOST_MULT := 1.85
@@ -198,9 +200,12 @@ func _physics_process(delta: float) -> void:
 	velocity = velocity.limit_length(target_speed * 1.08)
 	_move_with_walls(delta)
 
-	# Rotate the hull toward the aim direction.
+	# Rotate the hull toward the aim direction — but never into rock. A hull
+	# that turns inside a wall has no valid move left and locks in place.
 	if aim_dir.length() > 0.1:
-		rotation = lerp_angle(rotation, aim_dir.angle(), clampf(delta * 9.0, 0.0, 1.0))
+		var want := lerp_angle(rotation, aim_dir.angle(), clampf(delta * 9.0, 0.0, 1.0))
+		if not _blocked(global_position, want):
+			rotation = want
 
 	var spd := velocity.length()
 	_thrust = lerpf(_thrust, 1.0 if spd > 20.0 else 0.0, clampf(delta * 6.0, 0.0, 1.0))
@@ -312,6 +317,12 @@ func _physics_process(delta: float) -> void:
 
 
 func _move_with_walls(delta: float) -> void:
+	# Recover from any overlap before trying to move, so a bad spawn or an
+	# older rotation cannot leave the sub permanently wedged.
+	if world != null and world.gen != null and _blocked(global_position):
+		var fix := resolve_overlap(world.gen, global_position, rotation)
+		global_position = fix[0]
+		rotation = fix[1]
 	var step := velocity * delta
 	if step.length() < 0.01:
 		return
@@ -345,21 +356,47 @@ func _hull_impact(speed: float) -> void:
 		world.add_trauma(lerpf(0.04, 0.30, loud))
 
 
-func _blocked(pos: Vector2) -> bool:
-	if world == null or world.gen == null:
+func _blocked(pos: Vector2, rot := -999.0) -> bool:
+	if world == null:
 		return false
-	# Sample the hull as a capsule: three discs along its length. Movement is
-	# manual, so this is the only thing keeping the sprite out of the walls.
-	var dir := Vector2.RIGHT.rotated(rotation)
+	var use := rotation if rot < -900.0 else rot
+	return hull_blocked(world.gen, pos, use)
+
+
+## Sample the hull as a capsule: three discs along its length. Movement is
+## manual, so this is the only thing keeping the submersible out of the walls.
+static func hull_blocked(gen, pos: Vector2, rot: float,
+		half := HULL_HALF, radius := HULL_RADIUS) -> bool:
+	if gen == null:
+		return false
+	var dir := Vector2.RIGHT.rotated(rot)
 	var side := dir.orthogonal()
-	var half := 44.0
-	var r := 24.0
 	for t: float in [-half, 0.0, half]:
 		var c: Vector2 = pos + dir * t
-		for off in [Vector2.ZERO, side * r, -side * r, dir * r, -dir * r]:
-			if world.gen.is_wall_at(c + off):
+		for off in [Vector2.ZERO, side * radius, -side * radius,
+				dir * radius, -dir * radius]:
+			if gen.is_wall_at(c + off):
 				return true
 	return false
+
+
+## If the hull is already inside rock (a spawn overlap, or a rotation that was
+## allowed before the guard existed), find the nearest clear position *and*
+## heading. A short tunnel may have no clear spot at the current angle, so the
+## search also tries the axis-aligned headings and turns the hull to fit.
+static func resolve_overlap(gen, pos: Vector2, rot: float,
+		half := HULL_HALF, radius := HULL_RADIUS) -> Array:
+	if not hull_blocked(gen, pos, rot, half, radius):
+		return [pos, rot]
+	var headings: Array[float] = [rot, 0.0, PI * 0.5, -PI * 0.5]
+	for dist: float in [0.0, 6.0, 10.0, 16.0, 24.0, 32.0, 44.0, 60.0, 80.0, 104.0]:
+		for i in 12:
+			var a := TAU * float(i) / 12.0
+			var p: Vector2 = pos + Vector2(cos(a), sin(a)) * dist
+			for r: float in headings:
+				if not hull_blocked(gen, p, r, half, radius):
+					return [p, r]
+	return [pos, rot]
 
 
 func _update_aim() -> void:

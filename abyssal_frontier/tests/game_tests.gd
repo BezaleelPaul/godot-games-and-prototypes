@@ -11,6 +11,7 @@ func _ready() -> void:
 	print("=== ABYSSAL FRONTIER :: GAME TESTS ===")
 	await get_tree().process_frame
 	_test_generator()
+	_test_hull_collision()
 	_test_world_modules()
 	_test_resonance()
 	await _test_world()
@@ -64,6 +65,43 @@ func _test_generator() -> void:
 	check(big.floor_cells.size() > 4000, "open map has a large amount of open water")
 	check(big.shard_cells.is_empty(), "open map has no gated shards")
 	check(big.ore_cells.size() >= 40, "open map is rich in salvage")
+
+
+func _test_hull_collision() -> void:
+	# A 2-cell-high tunnel: the sub fits lengthwise and not across it.
+	var gen := LevelGenerator.new()
+	gen.width = 24
+	gen.height = 14
+	gen.cells = PackedByteArray()
+	gen.cells.resize(gen.width * gen.height)
+	gen.cells.fill(LevelGenerator.WALL)
+	for y in range(6, 8):
+		for x in range(8, 12):
+			gen.cells[y * gen.width + x] = LevelGenerator.FLOOR
+
+	var wall_pos := gen.world_pos(Vector2i(2, 6))
+	check(Player.hull_blocked(gen, wall_pos, 0.0), "hull probe detects solid rock")
+
+	var mid := gen.world_pos(Vector2i(10, 6))
+	check(not Player.hull_blocked(gen, mid, 0.0), "hull fits a corridor lengthwise")
+	check(Player.hull_blocked(gen, mid, PI * 0.5), "hull across a corridor is refused")
+
+	# The rotation guard uses this exact test, so a refused heading cannot be
+	# applied; the recovery path must return a clear position.
+	var freed := Player.resolve_overlap(gen, mid, PI * 0.5)
+	check(not Player.hull_blocked(gen, freed[0], freed[1]), "overlapping hull is freed")
+	check(absf(freed[1]) < 0.01, "recovery straightens the hull to fit")
+
+	# A real sector still generates, with corridors wide enough for the hull to
+	# turn: sample the spawn chamber in every sector.
+	var all_clear := true
+	for idx in range(0, GameState.SECTORS.size()):
+		var g := LevelGenerator.new()
+		g.generate(idx, 700 + idx, idx == GameState.SECTORS.size() - 1)
+		var p := g.world_pos(g.spawn)
+		if Player.hull_blocked(g, p, 0.0) or Player.hull_blocked(g, p, PI * 0.5):
+			all_clear = false
+	check(all_clear, "spawn chamber clears the hull at every heading")
 
 
 func _test_world_modules() -> void:
