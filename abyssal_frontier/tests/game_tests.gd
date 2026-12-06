@@ -250,12 +250,97 @@ func _test_world() -> void:
 	check(int(GameState.run["stats"].get("kills", 0)) == kills_before + 1, "killing a predator records a kill")
 	check(not world.enemies.has(enemy), "dead predator is removed from the world")
 
+	# Directional (Doom-style) sprite: the row follows the facing direction and
+	# the sheet never spins with the body.
+	world.spawn_enemy("angler", world.player.global_position + Vector2(-180, 0))
+	await get_tree().process_frame
+	var doom: Enemy = world.enemies[world.enemies.size() - 1]
+	check(doom._directional != null, "anglers use the pre-rendered turntable sprite")
+	if doom._directional:
+		check(doom._sprite.hframes == 4 and doom._sprite.vframes == 8,
+			"turntable sheet is 4 swim frames by 8 facing angles")
+		var dirs: Array[Vector2] = [
+			Vector2.RIGHT, Vector2(1, 1), Vector2.DOWN, Vector2(-1, 1),
+			Vector2.LEFT, Vector2(-1, -1), Vector2.UP, Vector2(1, -1),
+		]
+		var rows_ok := true
+		for i in dirs.size():
+			doom._directional.face(dirs[i])
+			if doom._directional.current_row() != i:
+				rows_ok = false
+				check(false, "facing %s picks row %d, got %d" % [
+					dirs[i], i, doom._directional.current_row()])
+		check(rows_ok, "each of the eight facings selects its own row")
+		doom.rotation = 1.1
+		doom._sprite.rotation = -doom.rotation
+		check(is_equal_approx(doom._sprite.global_rotation, 0.0),
+			"the turntable sprite counter-rotates so it never spins with the body")
+		doom.queue_free()
+		world.enemies.erase(doom)
+	for species in ["jelly", "eel"]:
+		world.spawn_enemy(species, world.player.global_position + Vector2(-220, 60))
+		await get_tree().process_frame
+		var sp: Enemy = world.enemies[world.enemies.size() - 1]
+		check(sp._directional != null,
+			"%s uses the pre-rendered turntable sprite" % species)
+		if sp._directional:
+			check(sp._sprite.hframes == 4 and sp._sprite.vframes == 8,
+				"%s turntable is 4 frames by 8 angles" % species)
+			check(sp._sprite.flip_h == false,
+				"%s turntable is never mirrored" % species)
+		sp.queue_free()
+		world.enemies.erase(sp)
+	await get_tree().process_frame
+	check(GameState.crush_depth() >= 4200.0, "hulls carry a rated crush depth")
+	check(GameState.battery_regen() <= 1.2, "reactor regeneration is scarce")
+	check(GameState.xp_required(1) < 40.0, "the first evolution is reachable in sector one")
+	var rated: float = GameState.crush_depth()
+	GameState.run["upgrades"]["hull"] = int(GameState.run["upgrades"].get("hull", 0)) + 1
+	check(GameState.crush_depth() > rated, "hull plating raises the rated depth")
+	GameState.run["upgrades"]["hull"] = int(GameState.run["upgrades"]["hull"]) - 1
+	check(world.player._directional != null, "the player hull uses a turntable")
+	check(world.player._sprite.hframes == 8 and world.player._sprite.vframes == 8,
+		"the player hull is 8 headings by 8 prop frames")
+	check(is_equal_approx(world.player._sprite.global_rotation, 0.0),
+		"the player turntable counter-rotates against the aim rotation")
+
+	# Hull collision: the hull is a capsule, not a point. A bow inside rock
+	# must block the ship even when its centre is still over open floor.
+	var probe := Vector2i(-1, -1)
+	for c in world.gen.floor_cells:
+		if world.gen.is_wall(c.x + 1, c.y):
+			probe = c
+			break
+	check(probe.x >= 0, "found a floor cell against a wall")
+	if probe.x >= 0:
+		var saved_pos: Vector2 = world.player.global_position
+		var saved_rot: float = world.player.rotation
+		world.player.global_position = world.gen.world_pos(probe)
+		world.player.rotation = 0.0
+		check(world.player._blocked(world.player.global_position),
+			"the hull is blocked when its bow overlaps rock")
+		world.player.global_position = saved_pos
+		world.player.rotation = saved_rot
+
 	# Sonar.
 	world.player.battery = world.player.max_battery
 	world.player.sonar_cooldown = 0.0
 	world.player._use_sonar()
 	check(world.sonar_time > 0.0, "sonar ping reveals contacts")
 	check(world.explored.count(1) > 20, "exploration map is populated")
+
+	# Guarded shards: a predator within reach tethers the crystal.
+	if not world.shard_nodes.is_empty() and is_instance_valid(world.shard_nodes[0]):
+		var sh: ResonanceShard = world.shard_nodes[0]
+		world.spawn_enemy("angler", sh.global_position + Vector2(80, 0), 100, false)
+		await get_tree().process_frame
+		check(sh._guardian_near(), "a predator tethers a nearby shard")
+		for e in world.enemies.duplicate():
+			if is_instance_valid(e) and e.global_position.distance_to(sh.global_position) < 430.0:
+				e.queue_free()
+				world.enemies.erase(e)
+		await get_tree().process_frame
+		check(not sh._guardian_near(), "the shard releases when its guard is gone")
 
 	# Shards + gate.
 	world.debug_collect_all_shards()
@@ -372,6 +457,10 @@ func _test_world() -> void:
 	if world.enemies.size() > before_enemies:
 		var kaiju_node = world.enemies[world.enemies.size() - 1]
 		check(String(kaiju_node.kind) == "kaiju", "the kaiju is a distinct species")
+		check(kaiju_node._directional != null, "the kaiju uses a turntable sprite")
+		if kaiju_node._directional:
+			check(kaiju_node._sprite.hframes == 4 and kaiju_node._sprite.vframes == 8,
+				"the kaiju turntable is 4 frames by 8 angles")
 		check(not kaiju_node._blocked(kaiju_node.global_position), "a kaiju is not stuck inside a wall")
 		check(not kaiju_node._sprite.flip_h, "directional predators are not mirrored")
 	var mirrored := false
@@ -498,11 +587,13 @@ func _test_assets() -> void:
 	var ore: Texture2D = load("res://assets/textures/ore.png")
 	check(ore != null and ore.get_width() == 216 and ore.get_height() == 24, "ore atlas holds nine silhouette variants")
 	var tiles: Texture2D = load("res://assets/textures/cave_tiles.png")
-	check(tiles != null and tiles.get_height() == 272, "cave atlas holds eight tile variants")
+	check(tiles != null and tiles.get_height() == 768, "cave atlas holds eight 48 px tile variants")
 	var decor: Texture2D = load("res://assets/textures/decor.png")
-	check(decor != null and decor.get_height() == 128, "decor atlas holds thirty-two props")
-	var kaiju_tex: Texture2D = load("res://assets/textures/kaiju.png")
-	check(kaiju_tex != null and kaiju_tex.get_width() == 1008 and kaiju_tex.get_height() == 72, "kaiju atlas holds three skins and three frames")
+	check(decor != null and decor.get_height() == 384, "decor atlas holds thirty-two 96 px props")
+	var kaiju_tex: Texture2D = load("res://assets/textures/kaiju_doom.png")
+	check(kaiju_tex != null and kaiju_tex.get_width() == 768 and kaiju_tex.get_height() == 1536, "kaiju turntable is 4 frames by 8 angles")
+	var lev_tex: Texture2D = load("res://assets/textures/leviathan_doom.png")
+	check(lev_tex != null and lev_tex.get_width() == 768 and lev_tex.get_height() == 1536, "leviathan turntable is 4 frames by 8 angles")
 	check(GameState.CODEX.has("kaiju") and GameState.CODEX.has("landmark_city"), "kaiju and the sunken city have codex entries")
 	check(AudioManager.MUSIC.has("kaiju"), "the doom-style kaiju track is registered")
 	check(AudioManager.MUSIC.has("domain"), "the orchestral domain track is registered")

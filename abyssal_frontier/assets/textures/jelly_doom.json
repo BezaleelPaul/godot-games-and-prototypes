@@ -1,0 +1,9 @@
+{
+  "texture": "jelly_doom.png",
+  "cell": 128,
+  "columns": 4,
+  "rows": 8,
+  "hframes": 4,
+  "vframes": 8,
+  "order": "row = facing angle, column = animation frame"
+}

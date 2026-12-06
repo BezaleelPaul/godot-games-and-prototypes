@@ -33,6 +33,7 @@ window/resizable=true
 window/vsync/vsync_mode=1
 
 [rendering]
+viewport/hdr_2d=true
 
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"

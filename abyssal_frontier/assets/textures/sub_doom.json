@@ -1,0 +1,9 @@
+{
+  "texture": "sub_doom.png",
+  "cell": 192,
+  "columns": 8,
+  "rows": 8,
+  "hframes": 8,
+  "vframes": 8,
+  "order": "row = facing angle, column = animation frame"
+}

@@ -2,7 +2,7 @@ class_name Leviathan
 extends CharacterBody2D
 ## Final boss: a multi-phase abyssal leviathan guarding the Core.
 
-const TEX_BOSS := preload("res://assets/textures/leviathan.png")
+const TEX_BOSS := preload("res://assets/textures/leviathan_doom.png")
 
 var world = null
 var player: Player = null
@@ -25,7 +25,7 @@ var _volley := 0
 var _volley_timer := 0.0
 var _summoned := false
 var _roared := false
-var _sprite: Sprite2D
+var _sprite: DoomSprite
 
 
 func _ready() -> void:
@@ -41,14 +41,16 @@ func _ready() -> void:
 	circle.radius = 48.0
 	shape.shape = circle
 	add_child(shape)
-	_sprite = Sprite2D.new()
+	_sprite = DoomSprite.new()
 	_sprite.texture = TEX_BOSS
-	_sprite.hframes = 2
 	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_sprite.setup(4, 8)
 	_sprite.scale = Vector2(2.0, 2.0)
 	_sprite.show_behind_parent = true
-	_sprite.material = Fx.unshaded()
 	add_child(_sprite)
+	# Dormant bosses have physics disabled, so orient the sheet now.
+	_sprite.rotation = -rotation
+	_sprite.face(_facing)
 	var aura := Sprite2D.new()
 	aura.texture = Fx.soft_texture()
 	var aura_mat := CanvasItemMaterial.new()
@@ -93,7 +95,9 @@ func _physics_process(delta: float) -> void:
 		player = world.player
 	if _sprite:
 		_sprite.position = Vector2(0, sin(_time * 1.4) * 4.0)
-		_sprite.frame = int(_time * 1.4) % 2
+		_sprite.rotation = -rotation
+		_sprite.face(_facing)
+		_sprite.tick(delta, 5.0)
 		var tint := Color(1, 1, 1).lerp(Color(1.0, 0.5, 0.5), _flash)
 		if state == "telegraph_charge":
 			tint = tint.lerp(Color(1.0, 0.35, 0.35), 0.45 + 0.25 * sin(_time * 22.0))

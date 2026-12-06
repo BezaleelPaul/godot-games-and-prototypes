@@ -10,6 +10,7 @@ var _time := 0.0
 var _taken := false
 var _sprite: Sprite2D
 var _redraw := 0.0
+var _deny_cd := 0.0
 
 
 func _ready() -> void:
@@ -39,6 +40,7 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
+	_deny_cd = maxf(0.0, _deny_cd - delta)
 	if world and not _taken:
 		if player == null:
 			player = world.player
@@ -53,8 +55,26 @@ func _process(delta: float) -> void:
 		queue_redraw()
 
 
+## A predator within reach tethers the shard to the trench. Kill it, lure it
+## away, or leave the shard behind.
+func _guardian_near() -> bool:
+	if world == null:
+		return false
+	for e in world.enemies:
+		if is_instance_valid(e) and not e._dead and e.global_position.distance_to(global_position) < 430.0:
+			return true
+	return false
+
+
 func _take() -> void:
 	if _taken:
+		return
+	if _guardian_near():
+		if _deny_cd <= 0.0 and world:
+			_deny_cd = 2.5
+			world.notify("SHARD TETHERED // SEVER THE GUARDIAN", UI.AMBER)
+			AudioManager.play_sfx("deny", -9.0)
+			world.add_trauma(0.10)
 		return
 	_taken = true
 	if world:

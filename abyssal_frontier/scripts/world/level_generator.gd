@@ -116,6 +116,19 @@ func _generate_cave() -> void:
 		if a != b:
 			_carve_corridor(a, b, 1)
 
+	# Tectonic ravines: long, meandering trenches that cut the cave in two and
+	# give the map a sense of scale instead of a corridor snake.
+	for i in 1 + int(sector / 3):
+		var ra := Vector2i(rng.randi_range(6, width - 7), rng.randi_range(4, height / 3))
+		var rb := Vector2i(rng.randi_range(6, width - 7), rng.randi_range(height * 2 / 3, height - 6))
+		_carve_ravine(ra, rb, rng.randi_range(3, 5))
+
+	# Open seafloor basins: wide clearings with a soft, noisy rim, the closest
+	# this grid gets to an abyssal plain.
+	for i in 2 + sector / 2:
+		var bc := _random_cell(10)
+		_carve_basin(bc, rng.randi_range(7, 14), rng.randi_range(5, 10))
+
 	# Erode edges: grow small pockets of open water off existing caves.
 	var erosion := 180 + sector * 30
 	for i in erosion:
@@ -147,6 +160,52 @@ func _generate_cave() -> void:
 	for y in height:
 		_set_wall(0, y)
 		_set_wall(width - 1, y)
+
+
+
+## A meandering trench. The wobble is what stops it reading as a straight
+## corridor: a ravine should look carved by water, not drawn with a ruler.
+func _carve_ravine(a: Vector2i, b: Vector2i, radius: int) -> void:
+	var steps := maxi(absi(b.x - a.x), absi(b.y - a.y))
+	steps = maxi(steps, 1)
+	var perp := Vector2(b - a).orthogonal().normalized()
+	for i in steps + 1:
+		var t := float(i) / float(steps)
+		var point := Vector2(a).lerp(Vector2(b), t)
+		var wob := sin(t * 6.0 + float(sector)) * 2.6 + sin(t * 13.0 + 1.3) * 1.1
+		point += perp * wob
+		var c := Vector2i(roundi(point.x), roundi(point.y))
+		var r := radius + int(round(sin(t * 9.0 + 1.7) * 0.8))
+		_carve_disc(c, r)
+
+
+func _carve_disc(c: Vector2i, r: int) -> void:
+	for y in range(c.y - r, c.y + r + 1):
+		for x in range(c.x - r, c.x + r + 1):
+			if not _is_inside(x, y):
+				continue
+			var d := Vector2(x - c.x, y - c.y).length()
+			var wobble := sin(float(x) * 1.7 + float(y) * 2.3) * 0.35 if r > 1 else 0.0
+			if d <= float(r) + wobble:
+				_set_floor(x, y)
+
+
+## A wide clearing whose rim follows a couple of sine harmonics, so it reads as
+## a natural basin rather than a stamped ellipse.
+func _carve_basin(c: Vector2i, rx: int, ry: int) -> void:
+	var r_x := maxi(1, rx)
+	var r_y := maxi(1, ry)
+	for y in range(c.y - r_y - 2, c.y + r_y + 3):
+		for x in range(c.x - r_x - 2, c.x + r_x + 3):
+			if not _is_inside(x, y):
+				continue
+			var nx := float(x - c.x) / float(r_x)
+			var ny := float(y - c.y) / float(r_y)
+			var nd := sqrt(nx * nx + ny * ny)
+			var ang := atan2(ny, nx)
+			var wobble := sin(ang * 3.0 + float(sector)) * 0.12 + sin(ang * 7.0 + 2.1) * 0.06
+			if nd <= 1.0 + wobble:
+				_set_floor(x, y)
 
 
 func _generate_arena() -> void:

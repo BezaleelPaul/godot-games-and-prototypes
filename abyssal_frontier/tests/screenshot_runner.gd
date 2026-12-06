@@ -30,14 +30,22 @@ func _ready() -> void:
 			await _game(1, true)
 		"sector3":
 			await _game(2, true)
+		"sector5":
+			await _game(4, true)
+		"sector7":
+			await _game(6, true)
 		"boss":
 			await _boss()
+		"leviathan":
+			await _leviathan_shot()
 		"openmap":
 			await _open_map()
 		"chart":
 			await _chart()
 		"kaiju":
 			await _kaiju()
+		"angler":
+			await _angler_ring()
 		"city":
 			await _city()
 		"domain":
@@ -155,6 +163,39 @@ func _kaiju() -> void:
 	await _shot("23_kaiju.png")
 
 
+## Visual check for the Doom-style turntable: one angler per facing angle.
+func _angler_ring() -> void:
+	_prepare(0)
+	await get_tree().create_timer(4.5).timeout
+	if _world == null:
+		return
+	var p: Player = _world.player
+	var dirs: Array[Vector2] = [
+		Vector2.RIGHT, Vector2(1, 1), Vector2.DOWN, Vector2(-1, 1),
+		Vector2.LEFT, Vector2(-1, -1), Vector2.UP, Vector2(1, -1),
+	]
+	var slots: Array[Vector2] = [
+		Vector2(-170, -170), Vector2(0, -190), Vector2(170, -170),
+		Vector2(-200, 0), Vector2(200, 0),
+		Vector2(-170, 170), Vector2(0, 190), Vector2(170, 170),
+	]
+	for i in slots.size():
+		_world.spawn_enemy("angler", p.global_position + slots[i])
+	await get_tree().process_frame
+	for i in mini(dirs.size(), _world.enemies.size()):
+		var e = _world.enemies[_world.enemies.size() - 1 - i]
+		if is_instance_valid(e):
+			e.speed = 0.0
+			e.velocity = Vector2.ZERO
+			e._facing = dirs[i]
+			if e._directional:
+				e._directional.face(dirs[i])
+				e.rotation = dirs[i].angle()
+				e._sprite.rotation = -e.rotation
+	await get_tree().create_timer(0.4).timeout
+	await _shot("25_angler_ring.png")
+
+
 func _city() -> void:
 	_prepare(7)
 	await get_tree().create_timer(3.0).timeout
@@ -208,6 +249,23 @@ func _boss() -> void:
 		_world.camera.reset_smoothing()
 	await get_tree().create_timer(1.2).timeout
 	await _shot("30_boss.png")
+
+
+## Guarantees the leviathan is on screen, independent of sector setup.
+func _leviathan_shot() -> void:
+	_prepare(4)
+	await get_tree().create_timer(4.5).timeout
+	if _world == null:
+		return
+	var p: Player = _world.player
+	var b := Leviathan.new()
+	b.world = _world
+	b.position = p.global_position + Vector2(470, -60)
+	_world.add_child(b)
+	_world.boss = b
+	b.begin()
+	await get_tree().create_timer(1.6).timeout
+	await _shot("31_leviathan.png")
 
 
 func _death() -> void:

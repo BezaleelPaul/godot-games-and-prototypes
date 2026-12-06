@@ -35,7 +35,6 @@ func _ready() -> void:
 	_sprite.scale = Vector2.ONE * (1.75 + fmod(absf(position.x * 0.19 + position.y * 0.07), 0.5))
 	_sprite.flip_h = variant == 1
 	_sprite.show_behind_parent = true
-	_sprite.material = Fx.unshaded()
 	add_child(_sprite)
 	max_health = 26.0 + float(world.sector_index if world else 0) * 8.0
 	health = max_health

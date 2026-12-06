@@ -12,6 +12,12 @@ var gen: LevelGenerator
 var cave_layer: Node2D
 var player: Player
 var camera: Camera2D
+const PHANTOM_SCRIPT := preload("res://scripts/entities/phantom.gd")
+var ambient_modulate: CanvasModulate
+var _sonar_light: PointLight2D
+var _sonar_light_t := 0.0
+var _mood_light: PointLight2D
+var _mood_t := 0.0
 var hud: HUD
 var station: StationMenu
 var pause_menu: PauseMenu
@@ -107,6 +113,7 @@ func _ready() -> void:
 	explored.fill(0)
 
 	_setup_background()
+	_add_mood_light()
 	_build_cave()
 	_build_collision()
 	_spawn_player()
@@ -165,8 +172,16 @@ func _setup_background() -> void:
 	# Biome colour comes from the sector table: clear colour + world tint.
 	RenderingServer.set_default_clear_color(info.get("clear", info.get("water", Color(0.01, 0.05, 0.07))))
 	var cm := CanvasModulate.new()
-	cm.color = info.get("tint", Color(0.9, 0.94, 0.96))
+	# Underwater light physics: water absorbs red first, then green, and blue
+	# travels furthest. That is what turns the shelf teal and the trench blue.
+	var depth_m := float(info.get("depth_start", 0.0))
+	var k := clampf(depth_m / 1000.0, 0.0, 9.0)
+	var absorb := Color(exp(-k * 0.42), exp(-k * 0.16), exp(-k * 0.07))
+	var falloff := 0.80 * exp(-k * 0.12)
+	cm.color = info.get("tint", Color(0.9, 0.94, 0.96)) * absorb * falloff
+	ambient_modulate = cm
 	add_child(cm)
+	_add_environment()
 
 
 func _build_cave() -> void:
@@ -175,6 +190,43 @@ func _build_cave() -> void:
 		return
 	cave_layer = baked
 	add_child(cave_layer)
+
+	# Shadow casters from the same grid the cave was baked from.
+	var field := OccluderField.new()
+	field.name = "LightOccluders"
+	var count := field.build(gen)
+	add_child(field)
+	print("light occluders: %d" % count)
+
+
+## Deep sectors get a wandering underworld glow: not a lamp, just something
+## out there that is lit from underneath.
+func _add_mood_light() -> void:
+	if sector_index < 4:
+		return
+	_mood_light = PointLight2D.new()
+	_mood_light.name = "UnderworldGlow"
+	_mood_light.texture = LightKit.radial()
+	_mood_light.color = Color(0.55, 0.22, 1.0)
+	_mood_light.texture_scale = 12.0
+	_mood_light.energy = 0.0
+	_mood_light.shadow_enabled = false
+	add_child(_mood_light)
+
+
+## Glow needs an environment; HDR 2D lets emissive sprites exceed 1.0.
+func _add_environment() -> void:
+	var env := Environment.new()
+	env.background_mode = Environment.BG_CANVAS
+	env.glow_enabled = bool(GameState.settings.get("glow", false))
+	env.glow_intensity = 1.1
+	env.glow_bloom = 0.05
+	env.glow_hdr_threshold = 1.05
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+	var we := WorldEnvironment.new()
+	we.name = "WaterEnvironment"
+	we.environment = env
+	add_child(we)
 
 
 func _build_collision() -> void:
@@ -228,6 +280,21 @@ func _spawn_player() -> void:
 	# Biome light: crystal hollows reflect, the void swallows.
 	player.light_mult = GameState.light_mult() * float(info.get("light", 1.0))
 	player.refresh_light()
+	_maybe_spawn_phantom()
+
+
+## Deep sectors sometimes have something in them that is not on the sonar.
+func _maybe_spawn_phantom() -> void:
+	if sector_index < 5 or gen.floor_cells.is_empty():
+		return
+	if _rng.randf() > 0.65:
+		return
+	var c: Vector2i = gen.floor_cells[_rng.randi_range(0, gen.floor_cells.size() - 1)]
+	var p = PHANTOM_SCRIPT.new()
+	p.world = self
+	p.player = player
+	p.position = gen.world_pos(c)
+	add_child(p)
 
 
 func _build_camera() -> void:
@@ -379,9 +446,17 @@ func _spawn_entities() -> void:
 		add_child(shard)
 		shard_nodes.append(shard)
 		shard_positions.append(pos)
+		# A shard is an encounter, not a pickup: something always holds it.
+		var kinds: Array = info.get("enemies", ["angler"])
+		var guard_kind := String(kinds[_rng.randi_range(0, kinds.size() - 1)])
+		var guard_at := _nearest_floor(pos + Vector2(_rng.randf_range(-170, 170), _rng.randf_range(-170, 170)))
+		spawn_enemy(guard_kind, guard_at, 80, sector_index >= 3)
 		# A guaranteed oxygen cache near each shard keeps long dives fair.
 		var cache := _nearest_floor(pos + Vector2(_rng.randf_range(-110, 110), _rng.randf_range(-110, 110)))
 		spawn_pickup("o2", 1, cache)
+		# The guardian's lair always carries a cell, so a drained player is never
+		# soft-locked behind a shard they cannot kill.
+		spawn_pickup("battery", 1, _nearest_floor(cache + Vector2(34, 0)))
 	for c in gen.ore_cells:
 		var ore := OreNode.new()
 		ore.world = self
@@ -670,6 +745,15 @@ func _setup_tutorials() -> void:
 func _process(delta: float) -> void:
 	if player == null:
 		return
+	if _mood_light:
+		_mood_t += delta
+		# Something below the floor breathes: a slow violet glow that drifts
+		# around the hull and occasionally swells, like an eye opening.
+		var drift := Vector2(cos(_mood_t * 0.11), sin(_mood_t * 0.07)) * 560.0
+		_mood_light.global_position = player.global_position + drift
+		var pulse := 0.5 + 0.5 * sin(_mood_t * 0.42)
+		var flare := pow(maxf(0.0, sin(_mood_t * 0.13)), 12.0)
+		_mood_light.energy = 0.16 + 0.26 * pulse + 0.9 * flare
 	elapsed += delta
 	if not GameState.run.is_empty():
 		var stats: Dictionary = GameState.run["stats"]
@@ -677,6 +761,13 @@ func _process(delta: float) -> void:
 	if player.alive:
 		current_depth = _depth_at(player.global_position)
 		sonar_time = maxf(0.0, sonar_time - delta)
+		if _sonar_light and _sonar_light.enabled:
+			_sonar_light_t += delta
+			var k := clampf(_sonar_light_t / 0.9, 0.0, 1.0)
+			_sonar_light.texture_scale = lerpf(0.6, 7.5, k)
+			_sonar_light.energy = 3.4 * (1.0 - k) * (1.0 - k)
+			if k >= 1.0:
+				_sonar_light.enabled = false
 		explored_timer -= delta
 		if explored_timer <= 0.0:
 			explored_timer = 0.2
@@ -1566,6 +1657,14 @@ func spawn_ring(pos: Vector2, color: Color, from_r: float, to_r: float, dur: flo
 
 func sonar_pulse(pos: Vector2) -> void:
 	sonar_time = 8.0
+	_flash_sonar_light(pos)
+	# Active sonar is loud. Anything nearby now knows where you are.
+	if player != null:
+		player.noise = 1.0
+	for e in enemies:
+		if is_instance_valid(e) and e.global_position.distance_to(pos) < 1100.0:
+			e._aggro = true
+			e._growl_cd = 0.0
 	spawn_ring(pos, Color(0.6, 1.0, 0.95), 22.0, 1200.0, 1.5, 4.0)
 	spawn_ring(pos, Color(0.45, 0.9, 1.0), 10.0, 760.0, 1.0, 2.0)
 	_reveal_around(pos, 18.0)
@@ -1579,6 +1678,24 @@ func sonar_pulse(pos: Vector2) -> void:
 		hud.notify("SONAR PING  //  CONTACTS REVEALED", UI.VIOLET, 1.8)
 	else:
 		hud.notify("SONAR PING  //  CONTACTS REVEALED", UI.VIOLET, 1.8)
+
+
+## The ping is a real light pulse, not just rings: it sweeps the room and
+## briefly reveals geometry that the headlamp cannot reach.
+func _flash_sonar_light(pos: Vector2) -> void:
+	if _sonar_light == null:
+		_sonar_light = PointLight2D.new()
+		_sonar_light.name = "SonarLight"
+		_sonar_light.texture = LightKit.radial()
+		_sonar_light.color = Color(0.45, 0.95, 1.0)
+		_sonar_light.shadow_enabled = false
+		_sonar_light.enabled = false
+		add_child(_sonar_light)
+	_sonar_light.global_position = pos
+	_sonar_light.texture_scale = 0.6
+	_sonar_light.energy = 3.4
+	_sonar_light.enabled = true
+	_sonar_light_t = 0.0
 
 
 func float_text(pos: Vector2, text: String, color: Color, font_size := 16) -> void:

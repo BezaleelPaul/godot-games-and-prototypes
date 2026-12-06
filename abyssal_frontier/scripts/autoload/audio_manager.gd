@@ -32,6 +32,10 @@ const SFX := {
 	"dive": "res://assets/audio/dive.wav",
 	"death": "res://assets/audio/death.wav",
 	"victory": "res://assets/audio/victory.wav",
+	"hull_hit": "res://assets/audio/hull_hit.wav",
+	"hull_scrape": "res://assets/audio/hull_scrape.wav",
+	"creak": "res://assets/audio/creak.wav",
+	"sonar_echo": "res://assets/audio/sonar_echo.wav",
 }
 
 var _sfx_cache: Dictionary = {}

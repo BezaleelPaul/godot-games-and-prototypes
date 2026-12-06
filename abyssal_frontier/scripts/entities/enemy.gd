@@ -6,6 +6,11 @@ const TEX_ANGLER := preload("res://assets/textures/angler.png")
 const TEX_JELLY := preload("res://assets/textures/jelly.png")
 const TEX_EEL := preload("res://assets/textures/eel.png")
 const TEX_KAIJU := preload("res://assets/textures/kaiju.png")
+# Doom-style turntable: 8 facing angles x 4 swim frames, pre-rendered in Blender.
+const TEX_ANGLER_DOOM := preload("res://assets/textures/angler_doom.png")
+const TEX_JELLY_DOOM := preload("res://assets/textures/jelly_doom.png")
+const TEX_EEL_DOOM := preload("res://assets/textures/eel_doom.png")
+const TEX_KAIJU_DOOM := preload("res://assets/textures/kaiju_doom.png")
 
 var kind := "angler"
 var elite := false
@@ -39,6 +44,7 @@ var _dead := false
 var _spawn_anim := 0.0
 var _tint := Color(1, 1, 1)
 var _sprite: Sprite2D
+var _directional: DoomSprite = null
 var _shape: CollisionShape2D
 
 
@@ -65,31 +71,67 @@ func _ready() -> void:
 	add_child(shape)
 	_shape = shape
 
-	_sprite = Sprite2D.new()
+	# The angler is pre-rendered from 8 angles, so it selects a row instead of
+	# rotating. Every other species still uses a single-view sprite.
+	if kind in ["angler", "jelly", "eel", "kaiju"]:
+		_directional = DoomSprite.new()
+	_sprite = _directional if _directional else Sprite2D.new()
 	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_sprite.scale = Vector2(2.0, 2.0) * size_scale
 	_sprite.show_behind_parent = true
-	_sprite.material = Fx.unshaded()
 	match kind:
 		"jelly":
-			_sprite.texture = TEX_JELLY
-			_sprite.hframes = 12
+			if _directional:
+				_sprite.texture = TEX_JELLY_DOOM
+				_directional.setup(4, 8)
+				_sprite.scale = Vector2(1.05, 1.05) * size_scale
+			else:
+				_sprite.texture = TEX_JELLY
+				_sprite.hframes = 12
 		"eel":
-			_sprite.texture = TEX_EEL
-			_sprite.hframes = 12
+			if _directional:
+				_sprite.texture = TEX_EEL_DOOM
+				_directional.setup(4, 8)
+				_sprite.scale = Vector2(1.0, 1.0) * size_scale
+			else:
+				_sprite.texture = TEX_EEL
+				_sprite.hframes = 12
 		"kaiju":
-			_sprite.texture = TEX_KAIJU
-			_sprite.hframes = 9
-			_sprite.scale = Vector2(1.7, 1.7) * size_scale
+			if _directional:
+				_sprite.texture = TEX_KAIJU_DOOM
+				_directional.setup(4, 8)
+				_sprite.scale = Vector2(1.25, 1.25) * size_scale
+			else:
+				_sprite.texture = TEX_KAIJU
+				_sprite.hframes = 9
+				_sprite.scale = Vector2(1.7, 1.7) * size_scale
 		_:
-			_sprite.texture = TEX_ANGLER
-			_sprite.hframes = 6
+			if _directional:
+				_sprite.texture = TEX_ANGLER_DOOM
+				_directional.setup(4, 8)
+				# 128 px cell rendered near 1:1; the old 48x32 art ran at 2x.
+				_sprite.scale = Vector2(0.95, 0.95) * size_scale
+			else:
+				_sprite.texture = TEX_ANGLER
+				_sprite.hframes = 6
+	# Boss-class creatures carry a heat aura: a dark silhouette in the void
+	# needs some light of its own or the fight is unfair.
+	if kind == "kaiju":
+		var aura := Sprite2D.new()
+		aura.texture = Fx.soft_texture()
+		var amat := CanvasItemMaterial.new()
+		amat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+		amat.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
+		aura.material = amat
+		aura.modulate = Color(1.0, 0.30, 0.16, 0.13)
+		aura.scale = Vector2(6.0, 4.4)
+		add_child(aura)
 	add_child(_sprite)
 	# Only radial jellies may mirror; directional predators must keep their
 	# head aligned with the node's rotation toward movement.
-	_sprite.flip_h = kind == "jelly" and randf() < 0.5
-	var tone := randf_range(-0.05, 0.05)
-	_tint = Color(1.0 + tone, 1.0, 1.0 - tone * 0.6)
+	_sprite.flip_h = kind == "jelly" and _directional == null and randf() < 0.5
+	_tint = SpeciesPalette.tint(
+		kind, float(world.depth_factor) if world else 0.0, randf())
 	_sprite.modulate = _tint
 
 	var scale_up := 1.0 + float(world.sector_index if world else 0) * 0.20
@@ -129,7 +171,10 @@ func _ready() -> void:
 		aggro_radius *= 1.3
 		body_radius += 6.0
 		if _sprite:
-			_sprite.scale = Vector2(2.4, 2.4) * size_scale
+			if _directional:
+				_sprite.scale *= 1.15
+			else:
+				_sprite.scale = Vector2(2.4, 2.4) * size_scale
 	# The biome shapes its predators.
 	if world:
 		match String(world.biome):
@@ -151,6 +196,8 @@ func _ready() -> void:
 		(_shape.shape as CircleShape2D).radius = body_radius
 	health = max_health
 	rotation = _facing.angle()
+	if _directional:
+		_sprite.rotation = -rotation
 	scale = Vector2(0.2, 0.2)
 	var tw := create_tween()
 	tw.tween_property(self, "scale", Vector2.ONE, 0.45).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
@@ -176,7 +223,10 @@ func _process(delta: float) -> void:
 
 	var d := global_position.distance_to(player.global_position)
 	var light_factor := 1.28 if player.lights_on else 0.82
-	var aggro := aggro_radius * light_factor * GameState.aggro_mult()
+	var hull_noise := 0.0
+	if player != null and "noise" in player:
+		hull_noise = float(player.noise)
+	var aggro := aggro_radius * light_factor * GameState.aggro_mult() * (1.0 + hull_noise * 0.55)
 	match kind:
 		"jelly":
 			_jelly(delta, d)
@@ -205,15 +255,14 @@ func _process(delta: float) -> void:
 	if _sprite:
 		_sprite.position = Vector2(0, sin(_time * 1.8) * 1.2)
 		_sprite.modulate = _tint.lerp(Color(1.0, 0.55, 0.45), _flash)
-		match kind:
-			"jelly":
-				_sprite.frame = variant * 4 + int(_time * 4.0) % 4
-			"eel":
-				_sprite.frame = variant * 4 + int(_time * 7.0) % 4
-			"kaiju":
-				_sprite.frame = variant * 3 + int(_time * 2.2) % 3
-			_:
-				_sprite.frame = variant * 2 + int(_time * 3.0) % 2
+		if _directional:
+			# Cancel the body rotation so the turntable stays upright, then
+			# let the sheet pick the view for the travel direction.
+			_sprite.rotation = -rotation
+			_directional.face(_facing)
+			_directional.tick(delta, 6.0)
+		else:
+			_sprite.frame = variant * 2 + int(_time * 3.0) % 2
 
 	# Contact damage.
 	if d < body_radius + 19.0 and _attack_cd <= 0.0:
@@ -271,22 +320,56 @@ func _blocked(pos: Vector2) -> bool:
 
 
 func _angler(delta: float, d: float, aggro: float) -> void:
-	if d < aggro:
-		if not _aggro:
-			_aggro = true
-			if _growl_cd <= 0.0:
-				_growl_cd = 5.0
-				AudioManager.play_sfx("roar", -22.0, 1.6, 0.05)
-		var to := Vector2.ZERO
-		if world:
-			to = world.nav_dir(global_position)
-		if to.length() < 0.1:
-			to = (player.global_position - global_position).normalized()
-		var wobble := to.orthogonal() * sin(_time * 4.0) * 0.32
-		velocity = (to + wobble).normalized() * speed
-	else:
-		_aggro = false
-		_wander(delta, 0.55)
+	# Readable attack: wind up, commit to a straight lunge, then recover with a
+	# soft flank. The recovery window is where the player is meant to punish.
+	_state_timer -= delta
+	match _state:
+		"windup":
+			velocity = velocity.move_toward(Vector2.ZERO, 900.0 * delta)
+			var aim := Vector2.ZERO
+			if world:
+				aim = world.nav_dir(global_position)
+			if aim.length() < 0.1:
+				aim = (player.global_position - global_position).normalized()
+			_facing = aim
+			if _state_timer <= 0.0:
+				_state = "lunge"
+				_state_timer = 0.34
+				velocity = _facing * speed * 2.6
+				AudioManager.play_sfx("boost", -15.0, 1.4, 0.04)
+		"lunge":
+			velocity = velocity.move_toward(_facing * speed * 2.6, 1700.0 * delta)
+			if _state_timer <= 0.0:
+				_state = "recover"
+				_state_timer = 1.2
+		"recover":
+			velocity = velocity.move_toward(Vector2.ZERO, 380.0 * delta)
+			if _state_timer <= 0.0:
+				_state = "patrol"
+				_state_timer = 1.0
+				_attack_cd = 1.8
+		_:
+			if d < aggro:
+				if not _aggro:
+					_aggro = true
+					if _growl_cd <= 0.0:
+						_growl_cd = 5.0
+						AudioManager.play_sfx("roar", -22.0, 1.6, 0.05)
+				if d < 260.0 and _attack_cd <= 0.0:
+					_state = "windup"
+					_state_timer = 0.55
+					AudioManager.play_sfx("alarm", -21.0, 1.6, 0.04)
+				else:
+					var to := Vector2.ZERO
+					if world:
+						to = world.nav_dir(global_position)
+					if to.length() < 0.1:
+						to = (player.global_position - global_position).normalized()
+					var wobble := to.orthogonal() * sin(_time * 4.0) * 0.32
+					velocity = (to + wobble).normalized() * speed
+			else:
+				_aggro = false
+				_wander(delta, 0.55)
 
 
 func _jelly(delta: float, d: float) -> void:
@@ -408,6 +491,9 @@ func _wander(delta: float, speed_mult: float) -> void:
 func take_damage(amount: float, source := Vector2.ZERO) -> void:
 	if _dead:
 		return
+	# An exhausted predator is exposed: this is the reward for baiting a lunge.
+	if _state == "recover":
+		amount *= 1.6
 	health -= amount
 	_flash = 1.0
 	if GameState.settings.get("damage_numbers", true) and world:

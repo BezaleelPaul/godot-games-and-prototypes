@@ -648,8 +648,8 @@ const CUTSCENES := {
 	],
 }
 
-const XP_BASE := 68.0
-const XP_GROWTH := 1.34
+const XP_BASE := 30.0
+const XP_GROWTH := 1.20
 const XP_BOON_THRESHOLD := 1
 
 var settings := {
@@ -661,6 +661,7 @@ var settings := {
 	"damage_numbers": true,
 	"quality": 2,
 	"show_fps": false,
+	"glow": false,
 }
 var meta := {
 	"best_depth": 0,
@@ -1339,6 +1340,11 @@ func max_hull() -> float:
 	return (100.0 + upgrade_level("hull") * 20.0) * contract_mod("hull", 1.0)
 
 
+## Every hull is rated for a depth. Past it the water wins, slowly.
+func crush_depth() -> float:
+	return 4200.0 + float(upgrade_level("hull")) * 1300.0
+
+
 func max_o2() -> float:
 	return 100.0 + upgrade_level("o2") * 20.0
 
@@ -1400,7 +1406,7 @@ func o2_drain_mult() -> float:
 
 
 func battery_regen() -> float:
-	return 1.5 + boon_level("cell") * 0.9
+	return 1.0 + boon_level("cell") * 0.55
 
 
 func damage_reduction() -> float:

@@ -3,7 +3,7 @@ extends CharacterBody2D
 ## Genshin-style domain guardian. Three phases: charges and volleys, then a
 ## resonance shield held up by pylons, then an enraged final phase.
 
-const TEX := preload("res://assets/textures/leviathan.png")
+const TEX := preload("res://assets/textures/leviathan_doom.png")
 
 var world = null
 var player: Player = null
@@ -31,7 +31,7 @@ var _charge_dir := Vector2.RIGHT
 var _touch_cd := 0.0
 var _volley := 0
 var _volley_timer := 0.0
-var _sprite: Sprite2D
+var _sprite: DoomSprite
 var _base_tint := Color(0.70, 1.18, 1.10)
 
 
@@ -47,13 +47,12 @@ func _ready() -> void:
 	circle.radius = 48.0
 	shape.shape = circle
 	add_child(shape)
-	_sprite = Sprite2D.new()
+	_sprite = DoomSprite.new()
 	_sprite.texture = TEX
-	_sprite.hframes = 2
 	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_sprite.setup(4, 8)
 	_sprite.scale = Vector2(2.0, 2.0)
 	_sprite.show_behind_parent = true
-	_sprite.material = Fx.unshaded()
 	_sprite.modulate = _base_tint
 	add_child(_sprite)
 	var aura := Sprite2D.new()
@@ -95,7 +94,9 @@ func _physics_process(delta: float) -> void:
 	if player == null and world:
 		player = world.player
 	if _sprite:
-		_sprite.frame = int(_time * 1.6) % 2
+		_sprite.rotation = -rotation
+		_sprite.face(_facing)
+		_sprite.tick(delta, 5.0)
 		var tint := _base_tint.lerp(Color(1.4, 0.7, 0.6), _flash)
 		if _state == "telegraph_charge":
 			tint = tint.lerp(Color(1.3, 0.5, 0.45), 0.35 + 0.25 * sin(_time * 20.0))

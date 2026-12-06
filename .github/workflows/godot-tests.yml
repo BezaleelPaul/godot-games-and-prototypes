@@ -25,11 +25,7 @@ jobs:
           sudo chmod +x /usr/local/bin/godot
           godot --version
 
-      - name: Import project assets
-        run: godot --headless --path abyssal_frontier --import
-
-      - name: Gameplay tests
-        run: godot --headless --path abyssal_frontier res://tests/GameTests.tscn
-
-      - name: Flow tests
-        run: godot --headless --path abyssal_frontier res://tests/FlowTest.tscn
+      - name: Verify (import + headless suites)
+        env:
+          GODOT_BIN: /usr/local/bin/godot
+        run: bash tools/verify.sh --json
