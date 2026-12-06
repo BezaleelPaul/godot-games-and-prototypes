@@ -11,8 +11,8 @@ var _briefing_host: Control
 var _archive_host: Control
 var _confirm_layer: Control
 var _confirm_cancel: Button
-var _continue_button: Button
-var _new_button: Button
+var _continue_button: MenuRow
+var _new_button: MenuRow
 var _save_note: Label
 var _glow: Label
 var _signal_label: Label
@@ -40,95 +40,98 @@ func _build() -> void:
 
 	var outer := MarginContainer.new()
 	UI.anchor_full(outer)
-	outer.add_theme_constant_override("margin_left", 92)
-	outer.add_theme_constant_override("margin_top", 64)
-	outer.add_theme_constant_override("margin_right", 92)
-	outer.add_theme_constant_override("margin_bottom", 52)
+	outer.add_theme_constant_override("margin_left", 96)
+	outer.add_theme_constant_override("margin_top", 54)
+	outer.add_theme_constant_override("margin_right", 72)
+	outer.add_theme_constant_override("margin_bottom", 40)
 	add_child(outer)
 
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 30)
-	outer.add_child(row)
+	var col := UI.vbox(0)
+	outer.add_child(col)
 
-	var left := UI.vbox(0, BoxContainer.ALIGNMENT_CENTER)
-	left.custom_minimum_size = Vector2(470, 0)
-	left.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	row.add_child(left)
+	# Top instrument strip.
+	var top := UI.hbox(16)
+	top.add_child(UI.micro("MERIDIAN TRENCH  //  DIVE LOG 07", UI.AMBER, 11))
+	var top_flex := Control.new()
+	top_flex.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(top_flex)
+	_signal_label = UI.micro("● SIGNAL SOURCE  //  8,000 M", UI.RED, 11)
+	top.add_child(_signal_label)
+	col.add_child(top)
 
-	var kicker := UI.label("MERIDIAN TRENCH  //  DIVE LOG 07", 15, UI.AMBER, UI.BODY_BOLD)
-	kicker.add_theme_constant_override("outline_size", 4)
-	kicker.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
-	left.add_child(kicker)
-	left.add_child(UI.spacer(10))
+	col.add_child(UI.spacer(28))
 
-	var title_a := UI.glow_title("ABYSSAL", 76, Color(0.55, 1.0, 0.98))
-	left.add_child(title_a)
-	var title_b := UI.title("FRONTIER", 76, UI.WHITE)
-	left.add_child(title_b)
+	# Title block.
+	var title_a := UI.glow_title("ABYSSAL", 72, Color(0.55, 1.0, 0.98))
+	col.add_child(title_a)
+	col.add_child(UI.title("FRONTIER", 72, UI.WHITE))
 	_glow = title_a
+	col.add_child(UI.spacer(12))
+	var rule := ColorRect.new()
+	rule.color = UI.AMBER
+	rule.custom_minimum_size = Vector2(360, 2)
+	rule.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	col.add_child(rule)
+	col.add_child(UI.spacer(16))
+	var tag := UI.body("Descend 8,000 metres. Survive nine biomes.\nDecide what the trench becomes.", 19, Color(0.60, 0.79, 0.81))
+	tag.add_theme_constant_override("line_spacing", 6)
+	col.add_child(tag)
 
-	left.add_child(UI.spacer(12))
-	var line := ColorRect.new()
-	line.color = UI.AMBER
-	line.custom_minimum_size = Vector2(300, 2)
-	line.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	left.add_child(line)
-	left.add_child(UI.spacer(14))
-	var tag := UI.body("Descend 8,000 metres. Survive nine biomes.\nDecide what the trench becomes.", 20, Color(0.58, 0.78, 0.80))
-	tag.add_theme_constant_override("line_spacing", 4)
-	left.add_child(tag)
-	left.add_child(UI.spacer(30))
+	col.add_child(UI.spacer(26))
 
-	var new_btn := UI.button("NEW DIVE", UI.CYAN, 320, 50)
-	new_btn.pressed.connect(_on_new_dive)
-	left.add_child(new_btn)
-	_new_button = new_btn
-	var open_btn := UI.button("OPEN MAP  //  FREE DIVE", UI.AMBER, 320, 44, 19)
-	open_btn.pressed.connect(_on_open_map)
-	left.add_child(open_btn)
+	# Primary actions: one row each, index and status on the same line.
+	var menu := UI.vbox(0)
+	menu.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_new_button = MenuRow.new().setup("01", "NEW DIVE", "STANDARD DESCENT", UI.CYAN)
+	_new_button.pressed.connect(_on_new_dive)
+	menu.add_child(_new_button)
 
-	_continue_button = UI.button("CONTINUE DIVE", UI.AMBER, 320, 44, 19)
+	_continue_button = MenuRow.new().setup("02", "CONTINUE DIVE", "", UI.AMBER)
 	_continue_button.pressed.connect(_on_continue)
-	left.add_child(_continue_button)
-	_save_note = UI.label("", 14, Color(0.45, 0.60, 0.63), UI.BODY_FONT)
-	left.add_child(_save_note)
-	left.add_child(UI.spacer(10))
+	menu.add_child(_continue_button)
 
-	var help_btn := UI.button("FIELD MANUAL", UI.CYAN_DIM, 320, 38, 17)
-	help_btn.pressed.connect(_on_help)
-	left.add_child(help_btn)
-	var archive_btn := UI.button("HALCYON ARCHIVE", UI.VIOLET, 320, 38, 17)
-	archive_btn.pressed.connect(_on_archive)
-	left.add_child(archive_btn)
-	var set_btn := UI.button("SYSTEM CONFIG", UI.CYAN_DIM, 320, 38, 17)
-	set_btn.pressed.connect(_on_settings)
-	left.add_child(set_btn)
-	var quit_btn := UI.button("QUIT TO DESKTOP", UI.MUTED, 320, 38, 17)
-	quit_btn.pressed.connect(_quit_game)
-	left.add_child(quit_btn)
-	left.add_child(UI.spacer(12))
+	var open_row: MenuRow = MenuRow.new().setup("03", "OPEN MAP", "FREE DIVE", UI.CYAN)
+	open_row.pressed.connect(_on_open_map)
+	menu.add_child(open_row)
 
-	var stats := UI.label(_meta_line(), 15, Color(0.44, 0.63, 0.66), UI.BODY_MEDIUM)
-	left.add_child(stats)
-	new_btn.grab_focus()
+	var archive_row: MenuRow = MenuRow.new().setup("04", "HALCYON ARCHIVE", "19 ENTRIES", UI.VIOLET)
+	archive_row.pressed.connect(_on_archive)
+	menu.add_child(archive_row)
+	col.add_child(menu)
 
-	var filler := Control.new()
-	filler.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	filler.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(filler)
+	_save_note = UI.micro("", Color(0.44, 0.62, 0.65), 10)
+	col.add_child(UI.spacer(8))
+	col.add_child(_save_note)
 
-	# Lower-right status block.
-	var stack := UI.vbox(6)
-	stack.size_flags_vertical = Control.SIZE_SHRINK_END
-	stack.custom_minimum_size = Vector2(290, 0)
-	row.add_child(stack)
-	_signal_label = UI.label("● SIGNAL SOURCE // 8,000 M", 14, UI.RED, UI.BODY_BOLD)
-	_signal_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	stack.add_child(_signal_label)
-	var version := UI.label("NEREID CLASS SUBMERSIBLE\nBUILD 1.2.0 // GODOT 4.7", 13, Color(0.35, 0.50, 0.53), UI.BODY_FONT)
-	version.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	version.add_theme_constant_override("line_spacing", 2)
-	stack.add_child(version)
+	col.add_child(UI.spacer(18))
+
+	# Secondary actions, deliberately quieter.
+	var secondary := UI.hbox(2)
+	secondary.add_child(UI.spacer_x(44))
+	for entry in [["FIELD MANUAL", _on_help, UI.CYAN_DIM],
+			["SYSTEM CONFIG", _on_settings, UI.CYAN_DIM],
+			["QUIT", _quit_game, UI.MUTED]]:
+		var b := UI.button(entry[0], entry[2], 178, 34, 15)
+		b.pressed.connect(entry[1])
+		secondary.add_child(b)
+	col.add_child(secondary)
+
+	var grow := Control.new()
+	grow.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(grow)
+
+	# Bottom strip: lifetime telemetry and build.
+	var bottom := UI.hbox(16)
+	bottom.add_child(UI.micro(_meta_line(), Color(0.42, 0.60, 0.63), 10))
+	var bflex := Control.new()
+	bflex.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bottom.add_child(bflex)
+	var build_label := UI.micro("NEREID CLASS  //  BUILD 1.2.0", Color(0.34, 0.50, 0.53), 10)
+	build_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	bottom.add_child(build_label)
+	col.add_child(bottom)
+
+	_new_button.grab_focus()
 
 	_settings = SettingsPanel.new()
 	_settings.closed.connect(_on_overlay_closed)
@@ -157,7 +160,7 @@ func _make_overlay_host(panel: Control) -> Control:
 	host.visible = false
 	add_child(host)
 	var shade := ColorRect.new()
-	shade.color = Color(0.0, 0.012, 0.02, 0.80)
+	shade.color = Color(0.0, 0.010, 0.016, 0.90)
 	shade.mouse_filter = Control.MOUSE_FILTER_STOP
 	UI.anchor_full(shade)
 	host.add_child(shade)
@@ -199,21 +202,22 @@ func _refresh_save_state() -> void:
 		var data: Variant = GameState._read_json(GameState.save_path)
 		if data is Dictionary:
 			if String(data.get("mode", "dive")) == "open":
-				_continue_button.text = "CONTINUE  //  FREE DIVE"
-				_save_note.text = "THE OPEN TRENCH  —  %s M  //  FREE EXPLORATION" % _thousands(float(data.get("stats", {}).get("depth", 0.0)))
+				_continue_button.sub_text = "FREE DIVE"
+				_save_note.text = ("THE OPEN TRENCH  ·  %s M  ·  FREE EXPLORATION" % _thousands(float(data.get("stats", {}).get("depth", 0.0)))).to_upper()
 			else:
 				var idx := clampi(int(data.get("sector", 0)), 0, GameState.SECTORS.size() - 1)
 				var sector: Dictionary = GameState.SECTORS[idx]
-				_continue_button.text = "CONTINUE  //  %s" % sector["code"]
+				_continue_button.sub_text = String(sector["code"])
 				var contract := GameState.contract_def(String(data.get("contract", "standard")))
-				var iron_note := "  //  IRON" if bool(data.get("iron", false)) else ""
-				_save_note.text = "%s  —  %s M  //  %s%s" % [sector["name"], _thousands(float(data.get("stats", {}).get("depth", sector["depth_start"]))), String(contract.get("name", "STANDARD DESCENT")), iron_note]
+				var iron_note := "  ·  IRON" if bool(data.get("iron", false)) else ""
+				_save_note.text = ("%s  ·  %s M  ·  %s%s" % [sector["name"], _thousands(float(data.get("stats", {}).get("depth", sector["depth_start"]))), String(contract.get("name", "STANDARD DESCENT")), iron_note]).to_upper()
 		else:
-			_continue_button.text = "CONTINUE DIVE"
-			_save_note.text = "A dive is in progress."
+			_continue_button.sub_text = ""
+			_save_note.text = "A DIVE IS IN PROGRESS."
 	else:
-		_continue_button.text = "NO DIVE ON RECORD"
-		_save_note.text = "Start a new dive to begin."
+		_continue_button.sub_text = "NO RECORD"
+		_save_note.text = "START A NEW DIVE TO BEGIN."
+	_continue_button.queue_redraw()
 
 
 func _animate() -> void:
@@ -323,7 +327,7 @@ func _build_confirm() -> void:
 	add_child(_confirm_layer)
 
 	var shade := ColorRect.new()
-	shade.color = Color(0, 0.01, 0.02, 0.82)
+	shade.color = Color(0, 0.008, 0.014, 0.90)
 	UI.anchor_full(shade)
 	_confirm_layer.add_child(shade)
 
@@ -331,24 +335,26 @@ func _build_confirm() -> void:
 	UI.anchor_full(center)
 	_confirm_layer.add_child(center)
 	var panel := UI.panel(UI.RED)
-	panel.custom_minimum_size = Vector2(560, 0)
+	panel.custom_minimum_size = Vector2(600, 0)
 	center.add_child(panel)
 
-	var v := UI.vbox(12)
+	var v := UI.vbox(14)
 	panel.add_child(v)
-	v.add_child(UI.title("ABANDON CURRENT DIVE?", 24, UI.RED))
-	var warn := UI.body("A dive is already in progress. Starting a new one will erase that run's salvage, upgrades and progress. This cannot be undone.", 18, Color(0.75, 0.83, 0.84))
+	v.add_child(UI.micro("CONFIRM ACTION", UI.RED, 10))
+	v.add_child(UI.title("ABANDON CURRENT DIVE?", 20, UI.RED))
+	var warn := UI.body("A dive is already in progress. Starting a new one will erase that run's salvage, upgrades and progress. This cannot be undone.", 17, Color(0.75, 0.83, 0.84))
 	warn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	warn.custom_minimum_size = Vector2(500, 0)
+	warn.custom_minimum_size = Vector2(540, 0)
 	v.add_child(warn)
-	v.add_child(UI.spacer(6))
-	var row := UI.hbox(12)
-	var cancel := UI.button("CANCEL", UI.MUTED, 190, 44, 18)
+	v.add_child(UI.spacer(4))
+	var row := UI.hbox(10)
+	row.alignment = BoxContainer.ALIGNMENT_END
+	var cancel := UI.button("CANCEL", UI.MUTED, 160, 42, 17)
 	cancel.pressed.connect(func():
 		_confirm_layer.visible = false
 		AudioManager.play_sfx("click", -8.0)
 	)
-	var go := UI.button("ABANDON & DIVE", UI.RED, 260, 44, 18)
+	var go := UI.button_filled("ABANDON & DIVE", UI.RED, 220, 42, 17)
 	go.pressed.connect(func():
 		_confirm_layer.visible = false
 		if _confirm_action == "open":

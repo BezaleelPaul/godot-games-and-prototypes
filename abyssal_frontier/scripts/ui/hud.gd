@@ -69,7 +69,7 @@ func _ready() -> void:
 	add_child(root)
 	get_viewport().size_changed.connect(_on_viewport_resize)
 	_build()
-	_on_viewport_resize()
+	_on_viewport_resize.call_deferred()
 
 
 func bind(world_ref) -> void:
@@ -85,6 +85,7 @@ func bind(world_ref) -> void:
 	objective_label.text = world.get_objective()
 	progress_label.text = world.get_progress()
 	set_objective(objective_label.text, progress_label.text)
+	_on_viewport_resize.call_deferred()
 
 
 func _build() -> void:
@@ -95,18 +96,17 @@ func _build() -> void:
 
 	# Top-left: survival systems.
 	var stats_panel := _hud_panel(UI.CYAN)
-	stats_panel.custom_minimum_size = Vector2(284, 0)
-	stats_panel.position = Vector2(22, 18)
+	stats_panel.custom_minimum_size = Vector2(300, 0)
+	stats_panel.position = Vector2(24, 22)
 	root.add_child(stats_panel)
-	var sv := UI.vbox(4)
+	var sv := UI.vbox(6)
 	stats_panel.add_child(sv)
-	var sh := UI.hbox(6)
-	var st := UI.label("NEREID // SYSTEMS", 11, Color(0.55, 0.82, 0.84), UI.BODY_BOLD)
-	sh.add_child(st)
+	var sh := UI.hbox(8)
+	sh.add_child(UI.micro("NEREID  //  SYSTEMS", Color(0.55, 0.82, 0.84), 10))
 	var sf := Control.new()
 	sf.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sh.add_child(sf)
-	_fps_label = UI.label("60 FPS", 11, Color(0.45, 0.72, 0.74), UI.BODY_BOLD)
+	_fps_label = UI.micro("60 FPS", Color(0.45, 0.72, 0.74), 10)
 	_fps_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_fps_label.visible = bool(GameState.settings.get("show_fps", false))
 	sh.add_child(_fps_label)
@@ -133,52 +133,56 @@ func _build() -> void:
 	bar_xp.bar_color = UI.VIOLET
 	bar_xp.low_threshold = -1.0
 	sv.add_child(bar_xp)
-	boon_label = UI.label("EVOLUTIONS  //  NONE YET", 10, Color(0.55, 0.58, 0.75), UI.BODY_BOLD)
+	boon_label = UI.micro("EVOLUTIONS  //  NONE YET", Color(0.52, 0.56, 0.70), 9)
 	boon_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	boon_label.custom_minimum_size = Vector2(258, 0)
+	boon_label.custom_minimum_size = Vector2(272, 0)
 	sv.add_child(boon_label)
 
-	# Top-center objective.
+	# Top-center objective: two lines, no third row.
 	var obj_panel := _hud_panel(UI.AMBER)
-	obj_panel.custom_minimum_size = Vector2(446, 0)
+	obj_panel.custom_minimum_size = Vector2(430, 0)
 	root.add_child(obj_panel)
 	obj_panel.name = "ObjectivePanel"
 	objective_panel = obj_panel
-	var ov := UI.vbox(2)
+	var ov := UI.vbox(3)
 	obj_panel.add_child(ov)
-	ov.add_child(UI.label("PRIMARY OBJECTIVE", 11, UI.AMBER, UI.BODY_BOLD))
-	objective_label = UI.label("RECOVER RESONANCE SHARDS", 18, UI.WHITE, UI.BODY_BOLD)
-	ov.add_child(objective_label)
-	progress_label = UI.label("0 / 3", 14, UI.CYAN, UI.BODY_BOLD)
-	ov.add_child(progress_label)
+	ov.add_child(UI.micro("PRIMARY OBJECTIVE", UI.AMBER, 10))
+	var orow := UI.hbox(14)
+	objective_label = UI.label("RECOVER RESONANCE SHARDS", 16, UI.WHITE, UI.BODY_BOLD)
+	objective_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	orow.add_child(objective_label)
+	progress_label = UI.label("0 / 3", 12, UI.CYAN, UI.BODY_BOLD)
+	progress_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	orow.add_child(progress_label)
+	ov.add_child(orow)
 
 	# Top-right depth.
 	var depth_panel := _hud_panel(UI.CYAN)
-	depth_panel.custom_minimum_size = Vector2(276, 0)
+	depth_panel.custom_minimum_size = Vector2(292, 0)
 	root.add_child(depth_panel)
 	depth_panel.name = "DepthPanel"
 	var dh := UI.hbox(12)
 	depth_panel.add_child(dh)
 	depth_gauge = DepthGauge.new()
 	dh.add_child(depth_gauge)
-	var dv := UI.vbox(0)
+	var dv := UI.vbox(1)
 	dv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	dh.add_child(dv)
-	dv.add_child(UI.label("DEPTH", 11, Color(0.55, 0.8, 0.82), UI.BODY_BOLD))
-	depth_big = UI.title("0 M", 32, UI.WHITE)
+	dv.add_child(UI.micro("DEPTH", Color(0.55, 0.8, 0.82), 10))
+	depth_big = UI.title("0 M", 30, UI.WHITE)
 	dv.add_child(depth_big)
-	sector_code = UI.label("SECTOR 01", 12, UI.AMBER, UI.BODY_BOLD)
+	sector_code = UI.micro("SECTOR 01", UI.AMBER, 10)
 	dv.add_child(sector_code)
-	sector_name = UI.label("THE SUNLIT SHELF", 14, Color(0.65, 0.83, 0.85), UI.BODY_MEDIUM)
+	sector_name = UI.label("THE SUNLIT SHELF", 14, Color(0.72, 0.87, 0.88), UI.BODY_MEDIUM)
 	sector_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	sector_name.custom_minimum_size = Vector2(200, 0)
+	sector_name.custom_minimum_size = Vector2(196, 0)
 	dv.add_child(sector_name)
-	sector_trait = UI.label("", 10, Color(0.45, 0.64, 0.68), UI.BODY_BOLD)
+	sector_trait = UI.micro("", Color(0.45, 0.64, 0.68), 9)
 	sector_trait.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	dv.add_child(sector_trait)
 
 	# Boss health.
-	boss_root = UI.vbox(2)
+	boss_root = UI.vbox(3)
 	boss_root.custom_minimum_size = Vector2(520, 0)
 	boss_root.visible = false
 	root.add_child(boss_root)
@@ -188,100 +192,110 @@ func _build() -> void:
 	var bv := UI.vbox(4)
 	boss_panel.add_child(bv)
 	var bh := UI.hbox(8)
-	boss_name = UI.label("THE LEVIATHAN", 16, UI.RED, UI.BODY_BOLD)
+	boss_name = UI.label("THE LEVIATHAN", 14, UI.RED, UI.BODY_BOLD)
 	bh.add_child(boss_name)
 	var flex := Control.new()
 	flex.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bh.add_child(flex)
-	boss_weak = UI.label("", 12, UI.AMBER, UI.BODY_BOLD)
+	boss_weak = UI.micro("", UI.AMBER, 10)
 	bh.add_child(boss_weak)
 	bv.add_child(bh)
 	boss_bar = ProgressBar.new()
 	boss_bar.show_percentage = false
-	boss_bar.custom_minimum_size = Vector2(0, 12)
+	boss_bar.custom_minimum_size = Vector2(0, 3)
 	boss_bar.max_value = 1.0
 	boss_bar.value = 1.0
-	boss_bar.add_theme_stylebox_override("background", UI.stylebox(Color(0.06, 0.01, 0.02, 0.9), Color(0.6, 0.1, 0.12, 0.5), 1, 2))
-	boss_bar.add_theme_stylebox_override("fill", UI.stylebox(Color(0.95, 0.22, 0.25, 0.85), Color(1.0, 0.4, 0.35), 1, 2))
+	boss_bar.add_theme_stylebox_override("background", StyleBoxEmpty.new())
+	boss_bar.add_theme_stylebox_override("fill", UI.solid_box(UI.RED, 0.9, 0))
 	bv.add_child(boss_bar)
 
-	# Bottom-left cargo.
+	# Bottom-left: cargo, one line of chips.
 	cargo_panel = _hud_panel(UI.CYAN)
-	cargo_panel.custom_minimum_size = Vector2(238, 0)
+	cargo_panel.custom_minimum_size = Vector2(300, 0)
 	root.add_child(cargo_panel)
-	var cv := UI.vbox(3)
+	var cv := UI.vbox(6)
 	cargo_panel.add_child(cv)
-	cv.add_child(UI.label("CARGO SALVAGE", 11, Color(0.55, 0.8, 0.82), UI.BODY_BOLD))
+	var chd := UI.hbox(8)
+	chd.add_child(UI.micro("CARGO SALVAGE", Color(0.55, 0.8, 0.82), 10))
+	var cf := Control.new()
+	cf.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	chd.add_child(cf)
+	time_label = UI.micro("00:00", Color(0.55, 0.72, 0.74), 10)
+	chd.add_child(time_label)
+	chd.add_child(UI.micro("·", Color(0.35, 0.5, 0.53), 10))
+	kill_label = UI.micro("KILLS 0", Color(0.55, 0.72, 0.74), 10)
+	chd.add_child(kill_label)
+	cv.add_child(chd)
+	var chips := UI.hbox(20)
 	for kind in ["ferrite", "crystal", "bio"]:
-		var row := UI.hbox(8)
+		var chip := UI.hbox(6)
 		var sw := TextureRect.new()
 		sw.texture = _icon({"ferrite": 3, "crystal": 4, "bio": 5}[kind])
-		sw.custom_minimum_size = Vector2(13, 13)
+		sw.custom_minimum_size = Vector2(12, 12)
 		sw.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		sw.stretch_mode = TextureRect.STRETCH_SCALE
 		sw.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		row.add_child(sw)
-		var name_label := UI.label(GameState.RESOURCE_NAMES[kind], 14, Color(0.68, 0.82, 0.83), UI.BODY_MEDIUM)
-		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(name_label)
-		var count := UI.label("0", 16, GameState.RESOURCE_COLORS[kind], UI.BODY_BOLD)
-		row.add_child(count)
+		chip.add_child(sw)
+		var count := UI.label("0", 15, GameState.RESOURCE_COLORS[kind], UI.BODY_BOLD)
+		count.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		chip.add_child(count)
 		cargo_labels[kind] = count
-		cv.add_child(row)
-	cv.add_child(UI.hsep(Color(0.2, 0.5, 0.52, 0.22)))
-	var foot := UI.hbox(10)
-	time_label = UI.label("00:00", 13, Color(0.55, 0.72, 0.74), UI.BODY_BOLD)
-	foot.add_child(time_label)
-	var fflex := Control.new()
-	fflex.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	foot.add_child(fflex)
-	kill_label = UI.label("KILLS 0", 13, Color(0.55, 0.72, 0.74), UI.BODY_BOLD)
-	foot.add_child(kill_label)
-	cv.add_child(foot)
+		chips.add_child(chip)
+	cv.add_child(chips)
 
 	# Bottom-right minimap.
 	var map_panel := _hud_panel(UI.CYAN)
-	map_panel.custom_minimum_size = Vector2(224, 0)
+	map_panel.custom_minimum_size = Vector2(224, 196)
 	root.add_child(map_panel)
-	var mv := UI.vbox(4)
+	var mv := UI.vbox(5)
 	map_panel.add_child(mv)
 	var mh := UI.hbox(6)
-	mh.add_child(UI.label("SONAR MAP", 11, Color(0.55, 0.8, 0.82), UI.BODY_BOLD))
+	mh.add_child(UI.micro("SONAR MAP", Color(0.55, 0.8, 0.82), 10))
 	var mf := Control.new()
 	mf.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mh.add_child(mf)
-	mh.add_child(UI.label("Q // PING", 10, Color(0.45, 0.65, 0.67), UI.BODY_BOLD))
+	mh.add_child(UI.micro("Q // PING", Color(0.45, 0.65, 0.67), 9))
 	mv.add_child(mh)
 	minimap = Minimap.new()
 	mv.add_child(minimap)
 
 	# Bottom-center weapon status.
-	var cd_wrap := UI.vbox(3)
-	cd_wrap.custom_minimum_size = Vector2(402, 0)
+	var cd_wrap := UI.vbox(5)
+	cd_wrap.custom_minimum_size = Vector2(420, 0)
 	root.add_child(cd_wrap)
 	cd_wrap.name = "CooldownBox"
 	var cd_head := UI.hbox(8)
-	cd_head.add_child(UI.label("ARMAMENT", 11, Color(0.55, 0.8, 0.82), UI.BODY_BOLD))
+	cd_head.add_child(UI.micro("ARMAMENT", Color(0.55, 0.8, 0.82), 10))
 	var cd_flex := Control.new()
 	cd_flex.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cd_head.add_child(cd_flex)
-	cd_head.add_child(UI.label("TAB // CYCLE", 10, Color(0.45, 0.65, 0.67), UI.BODY_BOLD))
+	cd_head.add_child(UI.micro("TAB // CYCLE", Color(0.45, 0.65, 0.67), 9))
 	cd_wrap.add_child(cd_head)
-	var cd_box := UI.hbox(22)
+	var cd_box := UI.hbox(24)
 	cd_wrap.add_child(cd_box)
 	cd_torpedo = CooldownBar.new()
 	cd_torpedo.title = "TORPEDO"
-	cd_torpedo.custom_minimum_size = Vector2(190, 26)
+	cd_torpedo.custom_minimum_size = Vector2(198, 24)
 	cd_box.add_child(cd_torpedo)
 	cd_sonar = CooldownBar.new()
 	cd_sonar.title = "SONAR"
-	cd_sonar.custom_minimum_size = Vector2(190, 26)
+	cd_sonar.custom_minimum_size = Vector2(198, 24)
 	cd_box.add_child(cd_sonar)
 
 	# Prompt + hint.
 	prompt_panel = PanelContainer.new()
-	prompt_panel.add_theme_stylebox_override("panel", UI.stylebox(Color(0.01, 0.05, 0.06, 0.9), Color(UI.CYAN.r, UI.CYAN.g, UI.CYAN.b, 0.7), 1, 3))
+	var prompt_sb := StyleBoxFlat.new()
+	prompt_sb.bg_color = Color(0.004, 0.02, 0.026, 0.82)
+	prompt_sb.border_color = Color(UI.CYAN.r, UI.CYAN.g, UI.CYAN.b, 0.6)
+	prompt_sb.border_width_top = 1
+	prompt_sb.border_width_left = 2
+	prompt_sb.set_corner_radius_all(0)
+	prompt_sb.content_margin_left = 14
+	prompt_sb.content_margin_right = 16
+	prompt_sb.content_margin_top = 7
+	prompt_sb.content_margin_bottom = 7
+	prompt_panel.add_theme_stylebox_override("panel", prompt_sb)
 	prompt_panel.visible = false
 	root.add_child(prompt_panel)
 	var ph := UI.hbox(10)
@@ -292,7 +306,16 @@ func _build() -> void:
 
 	# GTA-style "now entering" location banner.
 	location_panel = PanelContainer.new()
-	location_panel.add_theme_stylebox_override("panel", UI.stylebox(Color(0.01, 0.035, 0.045, 0.94), Color(UI.CYAN.r, UI.CYAN.g, UI.CYAN.b, 0.55), 1, 4))
+	var loc_sb := StyleBoxFlat.new()
+	loc_sb.bg_color = Color(0.004, 0.016, 0.022, 0.90)
+	loc_sb.border_color = Color(UI.CYAN.r, UI.CYAN.g, UI.CYAN.b, 0.45)
+	loc_sb.border_width_top = 1
+	loc_sb.set_corner_radius_all(0)
+	loc_sb.content_margin_left = 24
+	loc_sb.content_margin_right = 24
+	loc_sb.content_margin_top = 10
+	loc_sb.content_margin_bottom = 10
+	location_panel.add_theme_stylebox_override("panel", loc_sb)
 	location_panel.custom_minimum_size = Vector2(430, 0)
 	location_panel.visible = false
 	root.add_child(location_panel)
@@ -307,7 +330,14 @@ func _build() -> void:
 	lv.add_child(location_sub)
 
 	hint_panel = PanelContainer.new()
-	hint_panel.add_theme_stylebox_override("panel", UI.stylebox(Color(0.01, 0.04, 0.05, 0.82), Color(0.2, 0.5, 0.52, 0.40), 1, 3))
+	var hint_sb := StyleBoxFlat.new()
+	hint_sb.bg_color = Color(0.004, 0.012, 0.018, 0.42)
+	hint_sb.set_corner_radius_all(0)
+	hint_sb.content_margin_left = 16
+	hint_sb.content_margin_right = 16
+	hint_sb.content_margin_top = 6
+	hint_sb.content_margin_bottom = 6
+	hint_panel.add_theme_stylebox_override("panel", hint_sb)
 	hint_panel.visible = false
 	root.add_child(hint_panel)
 	hint_label = UI.label("", 15, Color(0.75, 0.9, 0.9), UI.BODY_MEDIUM)
@@ -318,12 +348,16 @@ func _build() -> void:
 
 	# Story radio traffic.
 	comms_panel = PanelContainer.new()
-	var comms_sb := UI.stylebox(Color(0.012, 0.02, 0.055, 0.88), Color(UI.VIOLET.r, UI.VIOLET.g, UI.VIOLET.b, 0.45), 1, 3)
-	comms_sb.border_width_left = 3
-	comms_sb.content_margin_left = 14
-	comms_sb.content_margin_right = 16
-	comms_sb.content_margin_top = 8
-	comms_sb.content_margin_bottom = 8
+	var comms_sb := StyleBoxFlat.new()
+	comms_sb.bg_color = Color(0.004, 0.012, 0.022, 0.88)
+	comms_sb.border_color = Color(UI.VIOLET.r, UI.VIOLET.g, UI.VIOLET.b, 0.55)
+	comms_sb.border_width_top = 1
+	comms_sb.border_width_left = 2
+	comms_sb.set_corner_radius_all(0)
+	comms_sb.content_margin_left = 18
+	comms_sb.content_margin_right = 18
+	comms_sb.content_margin_top = 12
+	comms_sb.content_margin_bottom = 12
 	comms_panel.add_theme_stylebox_override("panel", comms_sb)
 	comms_panel.custom_minimum_size = Vector2(760, 0)
 	comms_panel.visible = false
@@ -333,7 +367,7 @@ func _build() -> void:
 	crow.add_theme_constant_override("separation", 10)
 	comms_panel.add_child(crow)
 	comms_portrait = TextureRect.new()
-	comms_portrait.custom_minimum_size = Vector2(64, 64)
+	comms_portrait.custom_minimum_size = Vector2(60, 60)
 	comms_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	comms_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	comms_portrait.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -342,9 +376,10 @@ func _build() -> void:
 	var cvbox := UI.vbox(2)
 	cvbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	crow.add_child(cvbox)
-	comms_speaker = UI.label("HALCYON // DR. IMARA VALE", 10, UI.VIOLET, UI.BODY_BOLD)
+	comms_speaker = UI.label("HALCYON // DR. IMARA VALE", 11, UI.VIOLET, UI.BODY_BOLD)
 	cvbox.add_child(comms_speaker)
-	comms_text = UI.body("", 15, Color(0.74, 0.82, 0.92))
+	comms_text = UI.body("", 16, Color(0.78, 0.86, 0.94))
+	comms_text.add_theme_constant_override("line_spacing", 4)
 	comms_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	comms_text.custom_minimum_size = Vector2(0, 0)
 	comms_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -402,10 +437,14 @@ func _icon(index: int) -> AtlasTexture:
 
 func _hud_panel(accent: Color) -> PanelContainer:
 	var p := PanelContainer.new()
-	var sb := UI.stylebox(Color(0.008, 0.032, 0.042, 0.74), Color(accent.r, accent.g, accent.b, 0.30), 1, 4)
-	sb.content_margin_left = 12
-	sb.content_margin_right = 12
-	sb.content_margin_top = 10
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.004, 0.016, 0.022, 0.58)
+	sb.border_color = Color(accent.r, accent.g, accent.b, 0.32)
+	sb.border_width_top = 1
+	sb.set_corner_radius_all(0)
+	sb.content_margin_left = 14
+	sb.content_margin_right = 14
+	sb.content_margin_top = 8
 	sb.content_margin_bottom = 10
 	p.add_theme_stylebox_override("panel", sb)
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -419,26 +458,30 @@ func _on_viewport_resize() -> void:
 	# Fill layouts created before the root had its final size.
 	var op: Control = root.get_node_or_null("ObjectivePanel")
 	if op:
-		op.position = Vector2((w - op.custom_minimum_size.x) * 0.5, 18)
+		op.size = Vector2(op.custom_minimum_size.x, op.get_combined_minimum_size().y)
+		op.position = Vector2((w - op.custom_minimum_size.x) * 0.5, 22)
 	var dp: Control = root.get_node_or_null("DepthPanel")
 	if dp:
-		dp.position = Vector2(w - dp.custom_minimum_size.x - 22, 18)
+		dp.size = Vector2(dp.custom_minimum_size.x, dp.get_combined_minimum_size().y)
+		dp.position = Vector2(w - dp.custom_minimum_size.x - 24, 22)
 	var cb: Control = root.get_node_or_null("CooldownBox")
 	if cb:
-		cb.position = Vector2((w - cb.custom_minimum_size.x) * 0.5, h - 58)
-		cargo_panel.position = Vector2(22, h - cargo_panel.get_combined_minimum_size().y - 22)
+		cb.position = Vector2((w - cb.custom_minimum_size.x) * 0.5, h - 50)
+		cargo_panel.size = Vector2(cargo_panel.custom_minimum_size.x, cargo_panel.get_combined_minimum_size().y)
+		cargo_panel.position = Vector2(24, h - cargo_panel.size.y - 24)
 		map_panel_position(w, h)
-		prompt_panel.position = Vector2((w - 340) * 0.5, h - 100)
-		hint_panel.position = Vector2((w - 500) * 0.5, h - 152)
-		comms_panel.position = Vector2((w - 760) * 0.5, h - 232)
-		toast_box.position = Vector2(22, 214)
-		boss_root.position = Vector2((w - 520) * 0.5, h - 154)
+		prompt_panel.position = Vector2((w - 340) * 0.5, h - 92)
+		hint_panel.position = Vector2((w - 500) * 0.5, 108)
+		comms_panel.position = Vector2((w - 760) * 0.5, h - 212)
+		toast_box.position = Vector2(24, 210)
+		boss_root.position = Vector2((w - 520) * 0.5, h - 142)
 
 
 func map_panel_position(w: float, h: float) -> void:
 	var map_panel: Control = minimap.get_parent().get_parent()
 	if map_panel:
-		map_panel.position = Vector2(w - 224 - 22, h - map_panel.get_combined_minimum_size().y - 22)
+		map_panel.size = Vector2(224, 196)
+		map_panel.position = Vector2(w - 224 - 24, h - 196 - 24)
 
 
 func _process(delta: float) -> void:
@@ -563,12 +606,15 @@ func show_comms(speaker: String, text: String, duration := 7.0) -> void:
 
 func notify(text: String, color := UI.CYAN, duration := 2.8) -> void:
 	var panel := PanelContainer.new()
-	var sb := UI.stylebox(Color(0.008, 0.03, 0.04, 0.86), Color(color.r, color.g, color.b, 0.55), 1, 3)
-	sb.content_margin_left = 10
-	sb.content_margin_right = 12
-	sb.content_margin_top = 5
-	sb.content_margin_bottom = 5
-	sb.border_width_left = 3
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.004, 0.016, 0.022, 0.82)
+	sb.border_color = Color(color.r, color.g, color.b, 0.65)
+	sb.border_width_left = 2
+	sb.set_corner_radius_all(0)
+	sb.content_margin_left = 12
+	sb.content_margin_right = 14
+	sb.content_margin_top = 6
+	sb.content_margin_bottom = 6
 	panel.add_theme_stylebox_override("panel", sb)
 	panel.custom_minimum_size = Vector2(350, 0)
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE

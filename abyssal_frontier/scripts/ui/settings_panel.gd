@@ -88,7 +88,8 @@ func _add_slider(parent: VBoxContainer, key: String, text: String) -> void:
 	slider.max_value = 1.0
 	slider.step = 0.05
 	slider.value = float(GameState.settings.get(key, 0.8))
-	slider.custom_minimum_size = Vector2(240, 26)
+	slider.custom_minimum_size = Vector2(240, 22)
+	UI.style_slider(slider, UI.CYAN)
 	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	slider.value_changed.connect(func(value: float):
@@ -152,6 +153,7 @@ func _add_check(parent: VBoxContainer, key: String, text: String) -> void:
 	cb.add_theme_font_size_override("font_size", 18)
 	cb.add_theme_color_override("font_color", Color(0.72, 0.87, 0.88))
 	cb.add_theme_color_override("font_hover_color", Color(1, 1, 1))
+	UI.style_check(cb, UI.CYAN)
 	cb.toggled.connect(func(on: bool):
 		GameState.settings[key] = on
 		GameState.save_settings()

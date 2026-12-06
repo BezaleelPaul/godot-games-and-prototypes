@@ -19,6 +19,16 @@ const INK := Color(0.012, 0.035, 0.05)
 const PANEL_BG := Color(0.012, 0.045, 0.06, 0.92)
 const LINE := Color(0.20, 0.55, 0.58, 0.45)
 
+# --- interface language -------------------------------------------------
+# Hairlines and negative space instead of boxes. Exactly one accent per
+# cluster: cyan for the boat, amber for the objective, violet for history,
+# red for danger.
+const HAIR := Color(0.30, 0.74, 0.76, 0.28)
+const HAIR_DIM := Color(0.30, 0.74, 0.76, 0.12)
+const GLASS := Color(0.004, 0.014, 0.020, 0.66)
+const GLASS_DEEP := Color(0.004, 0.012, 0.018, 0.88)
+const TRACK_GAP := 1.0
+
 
 static func label(text: String, font_size := 20, color := WHITE, font: Font = null, uppercase := false) -> Label:
 	var l := Label.new()
@@ -49,40 +59,114 @@ static func body(text: String, font_size := 19, color := MUTED) -> Label:
 	return label(text, font_size, color, BODY_FONT)
 
 
-static func button(text: String, accent := CYAN, width := 300.0, height := 48.0, font_size := 21) -> Button:
+static func button(text: String, accent := CYAN, width := 300.0, height := 46.0, font_size := 19) -> Button:
+	## Flat console key: no border at rest, an accent bar when armed.
 	var b := Button.new()
-	b.text = text
+	b.text = text.to_upper()
 	b.custom_minimum_size = Vector2(width, height)
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.focus_mode = Control.FOCUS_ALL
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	b.add_theme_font_override("font", BODY_BOLD)
 	b.add_theme_font_size_override("font_size", font_size)
-	b.add_theme_color_override("font_color", Color(0.80, 0.95, 0.95))
+	b.add_theme_color_override("font_color", Color(0.72, 0.86, 0.87))
 	b.add_theme_color_override("font_hover_color", Color(1, 1, 1))
 	b.add_theme_color_override("font_pressed_color", INK)
 	b.add_theme_color_override("font_focus_color", Color(1, 1, 1))
-	b.add_theme_color_override("font_disabled_color", Color(0.35, 0.44, 0.47))
-	b.add_theme_stylebox_override("normal", stylebox(Color(0.015, 0.07, 0.09, 0.82), Color(accent.r, accent.g, accent.b, 0.45), 1, 4))
-	b.add_theme_stylebox_override("hover", stylebox(Color(0.03, 0.13, 0.16, 0.95), accent, 2, 4))
-	b.add_theme_stylebox_override("pressed", stylebox(accent, accent, 2, 4))
-	b.add_theme_stylebox_override("focus", stylebox(Color(0, 0, 0, 0), Color(accent.r, accent.g, accent.b, 0.75), 1, 4))
-	b.add_theme_stylebox_override("disabled", stylebox(Color(0.02, 0.04, 0.05, 0.55), Color(0.2, 0.28, 0.3, 0.35), 1, 4))
+	b.add_theme_color_override("font_disabled_color", Color(0.30, 0.40, 0.43))
 	b.add_theme_constant_override("outline_size", 0)
+	b.add_theme_constant_override("h_separation", 0)
+	b.add_theme_stylebox_override("normal", nav_box(accent, 0.0, 0))
+	b.add_theme_stylebox_override("hover", nav_box(accent, 0.10, 2))
+	b.add_theme_stylebox_override("focus", nav_box(accent, 0.06, 3))
+	b.add_theme_stylebox_override("pressed", solid_box(accent, 0.92, 0))
+	b.add_theme_stylebox_override("disabled", nav_box(accent, 0.0, 0))
 	b.pressed.connect(func(): AudioManager.play_sfx("click", -4.0))
 	b.mouse_entered.connect(func(): AudioManager.play_sfx("hover", -16.0, 1.1, 0.02))
 	return b
 
 
+## A left-aligned console row: accent bar, text, generous indent.
+static func nav_box(accent: Color, fill: float, bar: int) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(accent.r, accent.g, accent.b, fill * 0.55) if fill > 0.0 else Color(0, 0, 0, 0)
+	sb.border_color = Color(accent.r, accent.g, accent.b, 0.85 if bar > 0 else 0.0)
+	sb.border_width_left = bar
+	sb.set_corner_radius_all(0)
+	sb.content_margin_left = 20
+	sb.content_margin_right = 16
+	sb.content_margin_top = 10
+	sb.content_margin_bottom = 10
+	return sb
+
+
+static func solid_box(color: Color, alpha := 0.9, bar := 0) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(color.r, color.g, color.b, alpha)
+	sb.border_color = Color(color.r, color.g, color.b, 1.0)
+	sb.border_width_left = bar
+	sb.set_corner_radius_all(0)
+	sb.content_margin_left = 20
+	sb.content_margin_right = 16
+	sb.content_margin_top = 10
+	sb.content_margin_bottom = 10
+	return sb
+
+
+## One line of micro-copy: 10px, spaced caps, dim. Used above every value.
+static func micro(text: String, color := Color(0.52, 0.72, 0.75, 0.9), size := 10) -> Label:
+	var l := label(text.to_upper(), size, color, BODY_BOLD)
+	return l
+
+
+## A heading with a hairline running to the right edge of its container.
+static func section(text: String, accent := CYAN, rule := true) -> Control:
+	var box := vbox(6)
+	box.add_child(label(text.to_upper(), 12, accent, BODY_BOLD))
+	if rule:
+		box.add_child(hsep(Color(accent.r, accent.g, accent.b, 0.22)))
+	return box
+
+
+## A framed readout block: glass, a single top rule, and corner ticks drawn as
+## thin lines rather than a full border.
+static func readout(accent := CYAN, alpha := 0.66, pad := 16) -> PanelContainer:
+	var p := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(GLASS.r, GLASS.g, GLASS.b, alpha)
+	sb.border_color = Color(accent.r, accent.g, accent.b, 0.35)
+	sb.border_width_top = 1
+	sb.set_corner_radius_all(0)
+	sb.content_margin_left = pad
+	sb.content_margin_right = pad
+	sb.content_margin_top = pad - 4
+	sb.content_margin_bottom = pad - 4
+	p.add_theme_stylebox_override("panel", sb)
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return p
+
+
+## A button that keeps its accent tint at rest — for destructive or primary acts.
+static func button_filled(text: String, accent := RED, width := 220.0, height := 42.0, font_size := 17) -> Button:
+	var b := button(text, accent, width, height, font_size)
+	b.add_theme_stylebox_override("normal", nav_box(accent, 0.16, 2))
+	b.add_theme_stylebox_override("hover", nav_box(accent, 0.28, 2))
+	b.add_theme_stylebox_override("focus", nav_box(accent, 0.22, 3))
+	return b
+
+
 static func small_button(text: String, accent := CYAN, width := 150.0) -> Button:
-	return button(text, accent, width, 38.0, 17)
+	return button(text, accent, width, 36.0, 16)
 
 
 static func stylebox(bg: Color, border: Color, border_width := 1, radius := 3) -> StyleBoxFlat:
+	# Console language: square corners everywhere. `radius` is kept for call
+	# compatibility but deliberately ignored.
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
 	sb.border_color = border
 	sb.set_border_width_all(border_width)
-	sb.set_corner_radius_all(radius)
+	sb.set_corner_radius_all(0)
 	sb.content_margin_left = 16
 	sb.content_margin_right = 16
 	sb.content_margin_top = 10
@@ -91,12 +175,18 @@ static func stylebox(bg: Color, border: Color, border_width := 1, radius := 3) -
 
 
 static func panel(accent := CYAN, alpha := 0.94, radius := 6) -> PanelContainer:
+	## Borderless glass with a single top hairline; radius kept for API
+	## compatibility but the console look is square.
 	var p := PanelContainer.new()
-	var sb := stylebox(Color(PANEL_BG.r, PANEL_BG.g, PANEL_BG.b, alpha), Color(accent.r, accent.g, accent.b, 0.55), 1, radius)
-	sb.content_margin_left = 26
-	sb.content_margin_right = 26
-	sb.content_margin_top = 22
-	sb.content_margin_bottom = 22
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(GLASS_DEEP.r, GLASS_DEEP.g, GLASS_DEEP.b, maxf(alpha, 0.965))
+	sb.border_color = Color(accent.r, accent.g, accent.b, 0.34)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(0)
+	sb.content_margin_left = 30
+	sb.content_margin_right = 30
+	sb.content_margin_top = 24
+	sb.content_margin_bottom = 24
 	p.add_theme_stylebox_override("panel", sb)
 	return p
 
@@ -209,3 +299,80 @@ static func vgradient_texture(top: Color, bottom: Color, width := 8, height := 2
 	tex.fill_from = Vector2(0, 0)
 	tex.fill_to = Vector2(0, 1)
 	return tex
+
+
+# ---------------------------------------------------------------- controls
+
+static func square_tex(size: int, fill: Color, border := Color(0, 0, 0, 0),
+		border_width := 0) -> ImageTexture:
+	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	img.fill(fill)
+	if border_width > 0:
+		for x in size:
+			for b in border_width:
+				img.set_pixel(x, b, border)
+				img.set_pixel(x, size - 1 - b, border)
+		for y in size:
+			for b in border_width:
+				img.set_pixel(b, y, border)
+				img.set_pixel(size - 1 - b, y, border)
+	return ImageTexture.create_from_image(img)
+
+
+## A thin console slider: 2px track, accent fill, a tall bar as the grabber.
+static func style_slider(s: HSlider, accent := CYAN) -> void:
+	var track := StyleBoxFlat.new()
+	track.bg_color = Color(0.05, 0.13, 0.15, 0.95)
+	track.set_corner_radius_all(0)
+	track.content_margin_top = 1
+	track.content_margin_bottom = 1
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = Color(accent.r, accent.g, accent.b, 0.70)
+	fill.set_corner_radius_all(0)
+	fill.content_margin_top = 1
+	fill.content_margin_bottom = 1
+	s.add_theme_stylebox_override("slider", track)
+	s.add_theme_stylebox_override("grabber_area", fill)
+	s.add_theme_stylebox_override("grabber_area_highlight", fill)
+	var grab := square_tex(8, Color(accent.r, accent.g, accent.b, 0.95))
+	s.add_theme_icon_override("grabber", grab)
+	s.add_theme_icon_override("grabber_highlight", grab)
+	s.add_theme_constant_override("grabber_offset", 0)
+	s.custom_minimum_size.y = 22
+
+
+## A square switch: outlined cell when off, lit cell when on.
+static func style_check(cb: CheckButton, accent := CYAN) -> void:
+	cb.add_theme_icon_override("checked",
+		square_tex(14, Color(accent.r, accent.g, accent.b, 0.92)))
+	cb.add_theme_icon_override("checked_disabled",
+		square_tex(14, Color(accent.r, accent.g, accent.b, 0.30)))
+	cb.add_theme_icon_override("unchecked",
+		square_tex(14, Color(0, 0, 0, 0), Color(accent.r, accent.g, accent.b, 0.55), 1))
+	cb.add_theme_icon_override("unchecked_disabled",
+		square_tex(14, Color(0, 0, 0, 0), Color(0.4, 0.5, 0.52, 0.35), 1))
+	cb.add_theme_constant_override("h_separation", 10)
+
+
+## Hairline scrollbar for archive and settings lists.
+static func style_scrollbar(scroll: ScrollContainer, accent := CYAN) -> void:
+	var bar := scroll.get_v_scroll_bar()
+	if bar == null:
+		return
+	var track := StyleBoxFlat.new()
+	track.bg_color = Color(0.02, 0.05, 0.06, 0.55)
+	track.set_corner_radius_all(0)
+	track.content_margin_left = 2
+	track.content_margin_right = 2
+	var grab := StyleBoxFlat.new()
+	grab.bg_color = Color(accent.r, accent.g, accent.b, 0.40)
+	grab.set_corner_radius_all(0)
+	grab.content_margin_left = 2
+	grab.content_margin_right = 2
+	var grab_hi := grab.duplicate()
+	grab_hi.bg_color = Color(accent.r, accent.g, accent.b, 0.65)
+	bar.add_theme_stylebox_override("scroll", track)
+	bar.add_theme_stylebox_override("grabber", grab)
+	bar.add_theme_stylebox_override("grabber_highlight", grab_hi)
+	bar.add_theme_stylebox_override("grabber_pressed", grab_hi)
+	bar.custom_minimum_size.x = 6

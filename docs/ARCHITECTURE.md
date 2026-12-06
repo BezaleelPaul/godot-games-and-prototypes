@@ -83,6 +83,25 @@ so any frame can be rebuilt at a new resolution.
 procedural vector motif if the texture is missing, so a source-only checkout
 still plays the story.
 
+## UI language
+
+Every screen is assembled from `scripts/core/ui.gd` so the interface stays one
+system rather than a set of panels:
+
+- square corners and 1px hairlines; no drop shadows or rounded cards
+- one accent per cluster — cyan for the boat, amber for the objective, violet
+  for history, red for danger
+- micro-caps labels (10px) above values (16–32px)
+- menu rows are left-aligned with an index and a right-aligned status column
+  (`MenuRow`), and only the armed row shows an accent bar
+- controls are flat: sliders are a 2px track with a bar grabber, switches are
+  square cells, scrollbars are 6px hairlines (`UI.style_slider`,
+  `UI.style_check`, `UI.style_scrollbar`)
+
+The main menu, HUD, cinematic panel, pause, station, archive, briefing,
+settings, map, game-over and ending screens all use these helpers, so changing
+a token or a factory restyles the whole game.
+
 ## Remaining debt
 
 Recorded instead of left implicit (there are no `TODO` markers in the source).

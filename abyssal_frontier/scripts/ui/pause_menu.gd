@@ -33,7 +33,7 @@ func bind(world_ref) -> void:
 
 func _build() -> void:
 	var shade := ColorRect.new()
-	shade.color = Color(0.0, 0.008, 0.014, 0.82)
+	shade.color = Color(0.0, 0.008, 0.014, 0.90)
 	shade.mouse_filter = Control.MOUSE_FILTER_STOP
 	UI.anchor_full(shade)
 	root.add_child(shade)

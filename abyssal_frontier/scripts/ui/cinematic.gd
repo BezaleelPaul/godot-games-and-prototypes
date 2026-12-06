@@ -63,35 +63,42 @@ func _ready() -> void:
 	root.add_child(bar_bottom)
 
 	panel = PanelContainer.new()
-	var sb := UI.stylebox(Color(0.004, 0.012, 0.02, 0.94), Color(UI.VIOLET.r, UI.VIOLET.g, UI.VIOLET.b, 0.35), 1, 4)
-	sb.content_margin_left = 26
-	sb.content_margin_right = 26
-	sb.content_margin_top = 12
-	sb.content_margin_bottom = 12
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.004, 0.014, 0.020, 0.90)
+	sb.border_color = Color(UI.VIOLET.r, UI.VIOLET.g, UI.VIOLET.b, 0.55)
+	sb.border_width_top = 1
+	sb.border_width_left = 2
+	sb.set_corner_radius_all(0)
+	sb.content_margin_left = 28
+	sb.content_margin_right = 28
+	sb.content_margin_top = 20
+	sb.content_margin_bottom = 16
 	panel.add_theme_stylebox_override("panel", sb)
-	panel.custom_minimum_size = Vector2(940, 168)
+	panel.custom_minimum_size = Vector2(1080, 172)
 	root.add_child(panel)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 18)
+	row.add_theme_constant_override("separation", 22)
 	panel.add_child(row)
 	portrait = TextureRect.new()
-	portrait.custom_minimum_size = Vector2(132, 132)
+	portrait.custom_minimum_size = Vector2(120, 120)
 	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	portrait.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	portrait.visible = false
 	row.add_child(portrait)
-	var v := UI.vbox(4)
+	var v := UI.vbox(6)
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(v)
-	speaker_label = UI.label("", 13, UI.VIOLET, UI.BODY_BOLD)
+	speaker_label = UI.label("", 12, UI.VIOLET, UI.BODY_BOLD)
 	v.add_child(speaker_label)
-	text_label = UI.body("", 19, Color(0.82, 0.88, 0.94))
+	text_label = UI.body("", 21, Color(0.86, 0.92, 0.96))
 	text_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	text_label.custom_minimum_size = Vector2(0, 0)
 	text_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	text_label.add_theme_constant_override("line_spacing", 8)
 	v.add_child(text_label)
-	hint_label = UI.label("SPACE // CONTINUE      ESC // SKIP", 11, Color(0.42, 0.52, 0.62), UI.BODY_BOLD)
+	hint_label = UI.micro("SPACE // CONTINUE      ESC // SKIP", Color(0.42, 0.52, 0.62), 9)
+	hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	v.add_child(hint_label)
 
 	_layout()
@@ -101,7 +108,17 @@ func _layout() -> void:
 	root.size = get_viewport().get_visible_rect().size
 	var w := root.size.x
 	var h := root.size.y
-	panel.position = Vector2((w - 940.0) * 0.5, h - 260.0)
+	var pw := minf(1080.0, w - 80.0)
+	panel.custom_minimum_size.x = pw
+	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	panel.anchor_left = 0.5
+	panel.anchor_right = 0.5
+	panel.anchor_top = 1.0
+	panel.anchor_bottom = 1.0
+	panel.offset_left = -pw * 0.5
+	panel.offset_right = pw * 0.5
+	panel.offset_bottom = -96.0
+	panel.offset_top = -96.0 - 172.0
 
 
 func play(id: String, done := Callable(), music_back := "dive") -> void:

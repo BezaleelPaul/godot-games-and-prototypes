@@ -78,7 +78,7 @@ func _rebuild_texture() -> void:
 
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.0, 0.008, 0.016, 0.90))
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.0, 0.008, 0.016, 0.975))
 	if world == null or world.gen == null:
 		return
 	var gen: LevelGenerator = world.gen
