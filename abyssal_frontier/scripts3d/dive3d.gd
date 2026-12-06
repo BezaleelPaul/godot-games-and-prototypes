@@ -97,6 +97,7 @@ shader_type spatial;
 render_mode cull_disabled, diffuse_lambert, specular_disabled;
 
 varying vec3 v_col;
+uniform vec3 fog_col = vec3(0.016, 0.052, 0.066);
 
 void vertex() {
 	v_col = COLOR.rgb;
@@ -110,7 +111,11 @@ void fragment() {
 		n = -n;
 	}
 	NORMAL = n;
-	ALBEDO = v_col * 0.9;
+	// Distance haze so the passage recedes instead of ending in black.
+	float d = length(VERTEX);
+	float fog = clamp((d - 14.0) / 46.0, 0.0, 0.88);
+	ALBEDO = mix(v_col * 0.9, fog_col, fog);
+	EMISSION = fog_col * fog * 0.75;
 	ROUGHNESS = 0.97;
 	METALLIC = 0.0;
 }
@@ -125,30 +130,77 @@ void fragment() {
 
 func _scatter_detail() -> void:
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.19, 0.23, 0.23)
+	mat.albedo_color = Color(0.15, 0.19, 0.19)
 	mat.roughness = 1.0
+	var sphere := SphereMesh.new()
+	sphere.radius = 1.0
+	sphere.height = 2.0
+	sphere.radial_segments = 9
+	sphere.rings = 5
+	var cone := CylinderMesh.new()
+	cone.top_radius = 0.03
+	cone.bottom_radius = 0.30
+	cone.height = 1.0
+	cone.radial_segments = 7
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4242
-	var sphere_mesh := SphereMesh.new()
-	sphere_mesh.radius = 1.0
-	sphere_mesh.height = 2.0
-	sphere_mesh.radial_segments = 10
-	sphere_mesh.rings = 5
-	for i in range(field.node_pos.size()):
-		var r: float = field.node_r[i]
+
+	for i in range(field.segment_count()):
+		var a: Vector3 = field.a[i]
+		var b: Vector3 = field.b[i]
+		var dir := (b - a).normalized()
+		var right := dir.cross(Vector3.UP)
+		if right.length() < 0.01:
+			right = dir.cross(Vector3.RIGHT)
+		right = right.normalized()
+		var up := right.cross(dir).normalized()
+
 		for j in range(3):
-			var dir := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.7, 0.7),
-				rng.randf_range(-1, 1)).normalized()
+			var t := rng.randf_range(0.12, 0.88)
+			var c := a.lerp(b, t)
+			var r := lerpf(field.ra[i], field.rb[i], t)
+			var ang := rng.randf_range(0.0, TAU)
+			var surf := right * cos(ang) * 1.22 + up * sin(ang) * 0.98
 			var inst := MeshInstance3D.new()
-			inst.mesh = sphere_mesh
+			inst.mesh = sphere
 			inst.material_override = mat
-			var s := rng.randf_range(0.7, 2.0)
-			inst.scale = Vector3(s, s * rng.randf_range(0.6, 1.0), s)
-			inst.position = field.node_pos[i] + dir * r * rng.randf_range(0.90, 1.02)
+			var s := rng.randf_range(0.7, 2.1)
+			inst.scale = Vector3(s * 1.35, s * 0.8, s)
+			inst.position = c + surf * r * 0.94
 			inst.rotation = Vector3(rng.randf_range(0, TAU), rng.randf_range(0, TAU), 0)
 			add_child(inst)
 
+		# Stalactites hang from the ceiling.
+		for j in range(2):
+			var t := rng.randf_range(0.1, 0.9)
+			var c := a.lerp(b, t)
+			var r := lerpf(field.ra[i], field.rb[i], t)
+			var ang := PI * 0.5 + rng.randf_range(-0.45, 0.45)
+			var surf := right * cos(ang) * 1.15 + up * sin(ang) * 0.96
+			var h := rng.randf_range(1.2, 3.6)
+			var st := MeshInstance3D.new()
+			st.mesh = cone
+			st.material_override = mat
+			st.scale = Vector3(rng.randf_range(0.6, 1.2), h, rng.randf_range(0.6, 1.2))
+			st.position = c + surf * r * 0.97 - Vector3(0, h * 0.5, 0)
+			st.rotation = Vector3(PI, 0, 0)
+			add_child(st)
 
+		# Rubble gathers on the lower wall.
+		for j in range(3):
+			var t := rng.randf_range(0.1, 0.9)
+			var c := a.lerp(b, t)
+			var r := lerpf(field.ra[i], field.rb[i], t)
+			var ang := -PI * 0.5 + rng.randf_range(-0.5, 0.5)
+			var surf := right * cos(ang) * 1.2 + up * sin(ang) * 0.98
+			var rb := MeshInstance3D.new()
+			rb.mesh = sphere
+			rb.material_override = mat
+			var rs := rng.randf_range(0.35, 1.1)
+			rb.scale = Vector3(rs * 1.4, rs * 0.55, rs)
+			rb.position = c + surf * r * 0.93
+			rb.rotation = Vector3(0, rng.randf_range(0, TAU), 0)
+			add_child(rb)
 
 
 func snow_setup() -> void:
@@ -216,13 +268,13 @@ func _build_camera() -> void:
 	add_child(camera)
 	sub.camera = camera
 	var basis := Basis.from_euler(Vector3(pitch, yaw, 0.0))
-	camera.global_position = sub.global_position - (-basis.z) * 9.0 + basis * Vector3(0.8, 5.2, 0.0)
+	camera.global_position = sub.global_position - (-basis.z) * 8.4 + basis * Vector3(2.8, 3.6, 0.0)
 	camera.look_at(sub.global_position + (-basis.z) * 8.0, Vector3.UP)
 	# A soft fill so nearby rock reads when the headlamp is pointed away.
 	var fill := OmniLight3D.new()
 	fill.light_color = Color(0.30, 0.55, 0.62)
-	fill.light_energy = 2.5
-	fill.omni_range = 24.0
+	fill.light_energy = 9.0
+	fill.omni_range = 22.0
 	fill.shadow_enabled = false
 	camera.add_child(fill)
 
@@ -251,7 +303,7 @@ func _build_props() -> void:
 
 	var shard_light := OmniLight3D.new()
 	shard_light.light_color = Color(0.35, 0.95, 1.0)
-	shard_light.light_energy = 90.0
+	shard_light.light_energy = 32.0
 	shard_light.omni_range = 18.0
 	shard_light.shadow_enabled = false
 	_shard.add_child(shard_light)
@@ -289,7 +341,7 @@ func _build_props() -> void:
 
 	var gate_light := OmniLight3D.new()
 	gate_light.light_color = Color(1.0, 0.25, 0.2)
-	gate_light.light_energy = 80.0
+	gate_light.light_energy = 30.0
 	gate_light.omni_range = 20.0
 	gate_light.shadow_enabled = false
 	_gate.add_child(gate_light)
@@ -460,12 +512,12 @@ func _process(delta: float) -> void:
 	_time += delta
 	var basis := Basis.from_euler(Vector3(pitch, yaw, 0.0))
 	var fwd := -basis.z
-	var desired := sub.global_position - fwd * 9.0 + basis * Vector3(0.8, 5.2, 0.0)
+	var desired := sub.global_position - fwd * 8.4 + basis * Vector3(2.8, 3.6, 0.0)
 	var q := field.query(desired)
 	if q.clearance < 1.2:
 		desired = q.nearest + q.normal * maxf(0.4, q.radius - 1.2)
 	camera.global_position = camera.global_position.lerp(desired, 1.0 - exp(-9.0 * delta))
-	camera.look_at(sub.global_position + fwd * 12.0 + Vector3.UP * 1.2, Vector3.UP)
+	camera.look_at(sub.global_position + fwd * 9.0 + Vector3.UP * 0.6, Vector3.UP)
 
 	if _shard:
 		_shard.rotate_y(delta * 0.55)

@@ -17,7 +17,7 @@ Shift boost, F lights, Esc release mouse, R restart.
 | Piece | File | Notes |
 | --- | --- | --- |
 | Trench field | `scripts3d/trench_field.gd` | Union of tapered capsule corridors; branches and a shard chamber |
-| Rock shell | `scripts3d/trench_view.gd` | Faceted, displaced tubes, rims stitched at every node, caps on dead ends |
+| Rock shell | `scripts3d/trench_view.gd` | Wider-than-tall irregular passages with non-planar rings, outward-only displacement, stitched rims and capped dead ends |
 | Sub | `scripts3d/sub3d.gd` | Camera-relative thrust, hull clamping, headlamp, torpedoes |
 | Slice | `scripts3d/dive3d.gd` | Environment, lighting, chase camera, shard/gate loop, HUD |
 | NEREID model | `assets/models/nereid.glb` | Exported by `tools/art/build_nereid.py` (~8.2k tris) |
@@ -39,6 +39,12 @@ Blender axes: bow +Y. glTF maps +Y to -Z, so the boat faces Godot forward.
 
 ## Combat
 
+- The trench is a network: a main descent, two branches (one holding the
+  shard chamber), chambers that widen the passage, and a loop corridor.
+- Wall boulders, ceiling stalactites and floor rubble are placed on the actual
+  shell surface, not floating in the corridor.
+- Distance haze is applied in the rock shader so passages recede instead of
+  ending in black.
 - Four anglers patrol the trench, each anchored to a stretch of tunnel.
 - They wander with a lure glow, chase the sub when it is within 30m and lit,
   and bite inside 3.6m for 9 hull.

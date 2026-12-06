@@ -101,7 +101,10 @@ func build_slice(seed_value: int) -> void:
 		var dir := Vector3(sin(yaw), pitch, -cos(yaw)).normalized()
 		var step := rng.randf_range(15.0, 23.0)
 		var next := pos + dir * step
-		var r2 := clampf(radius + rng.randf_range(-1.4, 1.4), 6.5, 10.5)
+		var r2 := clampf(radius + rng.randf_range(-1.6, 1.6), 5.8, 10.5)
+		# Occasional chambers widen the passage into a room.
+		if i == 5 or i == 11:
+			r2 = minf(r2 * 1.35, 13.0)
 		var next_node := add_node(next, r2)
 		add_segment_i(prev_node, next_node, radius, r2)
 		prev_node = next_node
@@ -113,6 +116,9 @@ func build_slice(seed_value: int) -> void:
 		if i == 3 or i == 6 or i == 12 or i == 14:
 			enemy_pos.append(pos + Vector3(rng.randf_range(-2, 2), 1.2,
 				rng.randf_range(-2, 2)))
+
+	# A loop makes the cave a network instead of a single corridor snake.
+	add_segment_i(3, 8, 6.2, 6.2)
 
 	exit_pos = pos
 	# The shard chamber is the end of the last branch.

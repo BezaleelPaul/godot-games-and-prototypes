@@ -7,15 +7,21 @@ extends RefCounted
 ## instead of showing a wedge of void. Vertex normals always point into the
 ## tunnel, so the shell lights correctly from the sub's headlamp.
 
-const COLS := 22
+const COLS := 30
 
 
 static func build(field: TrenchField3D, rock: Material, joint: Material) -> Node3D:
 	var root := Node3D.new()
 	root.name = "TrenchShell"
 	var noise := FastNoiseLite.new()
-	noise.frequency = 0.085
-	noise.fractal_octaves = 3
+	noise.frequency = 0.16
+	noise.fractal_octaves = 4
+	var fine := FastNoiseLite.new()
+	fine.frequency = 0.46
+	fine.fractal_octaves = 2
+	var coarse := FastNoiseLite.new()
+	coarse.frequency = 0.075
+	coarse.fractal_octaves = 2
 
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -26,7 +32,7 @@ static func build(field: TrenchField3D, rock: Material, joint: Material) -> Node
 		var pb: Vector3 = field.b[i]
 		var dir := (pb - pa).normalized()
 		var length := pa.distance_to(pb)
-		var steps := maxi(2, int(ceil(length / 1.8)))
+		var steps := maxi(3, int(ceil(length / 1.0)))
 		var ext := 0.6 / maxf(length, 0.1)
 		var right := dir.cross(Vector3.UP)
 		if right.length() < 0.01:
@@ -39,7 +45,10 @@ static func build(field: TrenchField3D, rock: Material, joint: Material) -> Node
 			var t := lerpf(-ext, 1.0 + ext, float(s) / float(steps))
 			var c := pa.lerp(pb, t)
 			var r := lerpf(field.ra[i], field.rb[i], clampf(t, 0.0, 1.0))
-			var ring := _make_ring(c, r, right, up, noise)
+			# Slow irregular widening; only outward, so collision stays valid.
+			r *= 1.0 + 0.11 * absf(coarse.get_noise_3dv(c))
+			var edge := minf(float(s), float(steps - s)) / float(steps)
+			var ring := _make_ring(c, r, right, up, dir, noise, fine, edge)
 			if s > 0:
 				_stitch(st, prev, ring)
 			else:
@@ -77,17 +86,28 @@ static func _add_end(ends: Dictionary, node: int, ring: Dictionary,
 
 
 static func _make_ring(c: Vector3, r: float, right: Vector3, up: Vector3,
-		noise: FastNoiseLite) -> Dictionary:
+		dir: Vector3, noise: FastNoiseLite, fine: FastNoiseLite,
+		edge: float) -> Dictionary:
 	var pts := PackedVector3Array()
 	var nrm := PackedVector3Array()
 	var col := PackedColorArray()
 	for k in COLS:
 		var ang := TAU * float(k) / float(COLS)
-		var radial := right * cos(ang) + up * sin(ang)
-		var n := noise.get_noise_3dv(c + radial * r)
-		var p := c + radial * (r * (1.0 + n * 0.22))
+		# Wider than tall, with outward-only bumps so the visual shell always
+		# stays outside the circular collision field and never clips the hull.
+		var n := noise.get_noise_3dv(c + (right * cos(ang) + up * sin(ang)) * r)
+		var n2 := fine.get_noise_3dv(c + (right * cos(ang) + up * sin(ang)) * r * 1.4)
+		var bump := 1.0 + 0.20 * absf(n) + 0.08 * absf(n2) + 0.04 * n
+		# Lobed cross-section that twists along the passage, so rings do not
+		# stack up like pipe hoops.
+		var horn := 1.28 + 0.04 * n
+		var vert := 1.0 + 0.05 * absf(n2)
+		var wobble := (right * sin(n * 6.0) + up * cos(n2 * 6.0)) * r * 0.05 * edge
+		var p := c + wobble + right * cos(ang) * horn * r * bump + up * sin(ang) * vert * r * bump
+		# Non-planar rings: each vertex slides along the axis a little.
+		p += dir * (n2 * r * 0.26 * edge)
 		pts.append(p)
-		nrm.append(-radial)
+		nrm.append((c - p).normalized())
 		var shade := 0.66 + 0.40 * clampf(n * 0.5 + 0.5, 0.0, 1.0)
 		var low := clampf(-(p.y - c.y) / maxf(r, 0.1), 0.0, 1.0)
 		var base := Color(0.34, 0.40, 0.41).darkened(0.35 * low)
