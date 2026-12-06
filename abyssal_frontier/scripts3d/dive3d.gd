@@ -29,6 +29,12 @@ var camera: Camera3D
 var yaw := 0.0
 var pitch := -0.05
 
+var _enemies: Array[Creature3D] = []
+var _kills := 0
+var _dead := false
+var _contacts: Label
+var _kills_label: Label
+var _damage_layer: ColorRect
 var _shard_taken := false
 var _sector_clear := false
 var _torpedoes: Array[Dictionary] = []
@@ -59,6 +65,7 @@ func _ready() -> void:
 	_build_camera()
 	snow_setup()
 	_build_props()
+	_spawn_creatures()
 	_build_hud()
 	if DisplayServer.get_name() != "headless":
 		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
@@ -71,7 +78,7 @@ func _build_environment() -> void:
 	env.background_color = Color(0.003, 0.012, 0.020)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.10, 0.24, 0.28)
-	env.ambient_light_energy = 0.85
+	env.ambient_light_energy = 0.55
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.020, 0.085, 0.105)
@@ -96,13 +103,16 @@ void vertex() {
 }
 
 void fragment() {
-	ALBEDO = v_col;
+	// Two-sided lighting: derive a camera-facing normal per pixel so neither
+	// winding order nor a mirrored face can leave a black patch.
+	vec3 n = normalize(cross(dFdx(VERTEX), dFdy(VERTEX)));
+	if (dot(n, VIEW) < 0.0) {
+		n = -n;
+	}
+	NORMAL = n;
+	ALBEDO = v_col * 0.9;
 	ROUGHNESS = 0.97;
 	METALLIC = 0.0;
-	// Two-sided lighting: whichever face is visible is lit from its own side.
-	if (!FRONT_FACING) {
-		NORMAL = -NORMAL;
-	}
 }
 """
 	rock.shader = sh
@@ -181,7 +191,7 @@ func _build_lights() -> void:
 		var lamp := OmniLight3D.new()
 		lamp.position = field.route[i] + Vector3(0.0, 2.0, 0.0)
 		lamp.omni_range = 34.0
-		lamp.light_energy = 6.0
+		lamp.light_energy = 3.0
 		lamp.light_color = Color(0.18, 0.48, 0.54)
 		lamp.shadow_enabled = false
 		add_child(lamp)
@@ -211,7 +221,7 @@ func _build_camera() -> void:
 	# A soft fill so nearby rock reads when the headlamp is pointed away.
 	var fill := OmniLight3D.new()
 	fill.light_color = Color(0.30, 0.55, 0.62)
-	fill.light_energy = 5.0
+	fill.light_energy = 2.5
 	fill.omni_range = 24.0
 	fill.shadow_enabled = false
 	camera.add_child(fill)
@@ -295,6 +305,51 @@ func _build_props() -> void:
 	_gate.add_child(gate_area)
 
 
+func _spawn_creatures() -> void:
+	for i in range(field.enemy_pos.size()):
+		var c := Creature3D.new()
+		add_child(c)
+		c.setup(field, sub, field.enemy_pos[i])
+		c.died.connect(_on_enemy_died)
+		_enemies.append(c)
+
+
+func _on_enemy_died(pos: Vector3) -> void:
+	_kills += 1
+	if _kills_label:
+		_kills_label.text = "KILLS  %d" % _kills
+	_burst(pos)
+
+
+func _burst(pos: Vector3) -> void:
+	var p := CPUParticles3D.new()
+	p.one_shot = true
+	p.amount = 26
+	p.lifetime = 1.1
+	p.explosiveness = 1.0
+	p.local_coords = false
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	p.emission_sphere_radius = 0.7
+	p.direction = Vector3.UP
+	p.spread = 180.0
+	p.initial_velocity_min = 3.0
+	p.initial_velocity_max = 9.0
+	p.gravity = Vector3(0, -2.5, 0)
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.18, 0.18)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(0.55, 1.0, 0.95, 0.9)
+	p.mesh = quad
+	p.material_override = mat
+	p.global_position = pos
+	add_child(p)
+	p.emitting = true
+	get_tree().create_timer(2.2).timeout.connect(p.queue_free)
+
+
 func _build_hud() -> void:
 	var layer := CanvasLayer.new()
 	layer.layer = 10
@@ -304,6 +359,12 @@ func _build_hud() -> void:
 	_hud_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(_hud_root)
 	_hud_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	_damage_layer = ColorRect.new()
+	_damage_layer.color = Color(1.0, 0.12, 0.10, 0.0)
+	_damage_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(_damage_layer)
+	_damage_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	# Systems, top-left.
 	var sys := VBoxContainer.new()
@@ -338,6 +399,8 @@ func _build_hud() -> void:
 	obj.add_child(_objective)
 	_progress = UI.micro("SHARDS  0 / 1", UI.CYAN, 10)
 	obj.add_child(_progress)
+	_contacts = UI.micro("", Color(0.9, 0.42, 0.36), 10)
+	obj.add_child(_contacts)
 
 	# Depth, top-right.
 	var depth_box := VBoxContainer.new()
@@ -351,6 +414,8 @@ func _build_hud() -> void:
 	_depth_label = UI.title("0 M", 30, UI.WHITE)
 	depth_box.add_child(_depth_label)
 	depth_box.add_child(UI.micro("SECTOR 01  //  THE SUNLIT SHELF", UI.AMBER, 10))
+	_kills_label = UI.micro("KILLS  0", Color(0.52, 0.72, 0.75), 10)
+	depth_box.add_child(_kills_label)
 
 	# Crosshair.
 	_crosshair = Crosshair.new()
@@ -405,8 +470,32 @@ func _process(delta: float) -> void:
 	if _shard:
 		_shard.rotate_y(delta * 0.55)
 	_update_torpedoes(delta)
+	_update_combat(delta)
 	_update_hud()
 	_check_gate()
+
+
+func _update_combat(delta: float) -> void:
+	var contacts := 0
+	for e in _enemies:
+		if is_instance_valid(e) and not e.dead:
+			if e.global_position.distance_to(sub.global_position) < 42.0:
+				contacts += 1
+	if _contacts:
+		_contacts.text = "CONTACTS  %d" % contacts if contacts > 0 else ""
+	if _damage_layer:
+		_damage_layer.color.a = clampf(sub.damage_flash * 0.45, 0.0, 0.45)
+	if sub.damage_flash > 0.01:
+		var shake := sub.damage_flash * 0.35
+		camera.global_position += Vector3(randf_range(-shake, shake),
+			randf_range(-shake, shake), randf_range(-shake, shake))
+	if not sub.alive and not _dead:
+		_dead = true
+		sub.controls = false
+		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		_banner.text = "HULL BREACH  //  R TO RETRY"
+		_banner.visible = true
+		_banner.modulate.a = 1.0
 
 
 func _update_hud() -> void:
@@ -427,6 +516,12 @@ func _update_torpedoes(delta: float) -> void:
 		if not dead:
 			var q := field.query(node.global_position)
 			dead = q.clearance < 0.8
+		if not dead:
+			for e in _enemies:
+				if is_instance_valid(e) and not e.dead and node.global_position.distance_to(e.global_position) < 2.8:
+					e.take_hit(1.0)
+					dead = true
+					break
 		if dead:
 			node.queue_free()
 			_torpedoes.remove_at(i)
@@ -445,8 +540,8 @@ func _on_fired(from: Vector3, dir: Vector3) -> void:
 	mat.emission = Color(0.55, 0.95, 1.0)
 	mat.emission_energy_multiplier = 3.0
 	torpedo.material_override = mat
-	torpedo.global_position = from
 	add_child(torpedo)
+	torpedo.global_position = from
 	# Point the capsule along the travel direction.
 	var basis := Basis.looking_at(dir, Vector3.UP)
 	torpedo.global_basis = basis * Basis.from_euler(Vector3(PI * 0.5, 0.0, 0.0))

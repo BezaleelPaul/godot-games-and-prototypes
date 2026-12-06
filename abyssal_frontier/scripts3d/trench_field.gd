@@ -110,8 +110,8 @@ func build_slice(seed_value: int) -> void:
 		route.append(pos)
 		if i == 4 or i == 9:
 			_make_branch(rng, prev_node, pos, radius, yaw, i)
-		if i == 6 or i == 12:
-			enemy_pos.append(pos + Vector3(rng.randf_range(-2, 2), 0,
+		if i == 3 or i == 6 or i == 12 or i == 14:
+			enemy_pos.append(pos + Vector3(rng.randf_range(-2, 2), 1.2,
 				rng.randf_range(-2, 2)))
 
 	exit_pos = pos

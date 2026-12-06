@@ -20,7 +20,9 @@ Shift boost, F lights, Esc release mouse, R restart.
 | Rock shell | `scripts3d/trench_view.gd` | Faceted, displaced tubes, rims stitched at every node, caps on dead ends |
 | Sub | `scripts3d/sub3d.gd` | Camera-relative thrust, hull clamping, headlamp, torpedoes |
 | Slice | `scripts3d/dive3d.gd` | Environment, lighting, chase camera, shard/gate loop, HUD |
-| Model | `assets/models/nereid.glb` | Exported by `tools/art/build_nereid.py` (~8.2k tris) |
+| NEREID model | `assets/models/nereid.glb` | Exported by `tools/art/build_nereid.py` (~8.2k tris) |
+| Angler model | `assets/models/angler3d.glb` | Jaw/tail/lure nodes for procedural animation; `tools/art/build_angler3d.py` |
+| Creatures | `scripts3d/creature3d.gd` | Patrol, chase when lit, bite, two torpedo hits to kill |
 
 Collision is a distance query against the corridor field, not mesh physics. The
 hull is pushed back to the nearest valid point and the outward velocity is
@@ -35,10 +37,18 @@ blender -b --factory-startup --python tools/art/build_nereid.py -- \
 
 Blender axes: bow +Y. glTF maps +Y to -Z, so the boat faces Godot forward.
 
+## Combat
+
+- Four anglers patrol the trench, each anchored to a stretch of tunnel.
+- They wander with a lure glow, chase the sub when it is within 30m and lit,
+  and bite inside 3.6m for 9 hull.
+- Two torpedo hits kill one; the kill count and contact count are on the HUD.
+- Damage flashes the screen red; zero hull shows HULL BREACH and R restarts.
+
 ## Not yet
 
-- Enemies and damage (the current creature sets are 2D sprite sheets).
 - Sector generation beyond the single test trench.
 - Menu entry and save/progression wiring.
+- Sector variety beyond the single test trench.
 - Full HUD port (the slice has hull/O2/power, objective, depth, crosshair).
 - Performance pass on the Intel/Compatibility target.

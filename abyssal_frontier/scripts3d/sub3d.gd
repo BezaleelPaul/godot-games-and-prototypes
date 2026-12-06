@@ -29,6 +29,7 @@ var aim := Vector3.FORWARD
 var depth := 0.0
 var lights_on := true
 var controls := true
+var damage_flash := 0.0
 
 var _start_y := 0.0
 var _fire_cd := 0.0
@@ -67,7 +68,7 @@ func _ready() -> void:
 	_lamp.position = Vector3(0.0, 0.15, -2.0)
 	_lamp.spot_range = 90.0
 	_lamp.spot_angle = 37.0
-	_lamp.light_energy = 170.0
+	_lamp.light_energy = 65.0
 	_lamp.light_color = Color(0.80, 0.93, 1.0)
 	_lamp.shadow_enabled = false
 	add_child(_lamp)
@@ -75,7 +76,7 @@ func _ready() -> void:
 	var bow_fill := OmniLight3D.new()
 	bow_fill.position = Vector3(0.0, 0.2, -2.6)
 	bow_fill.omni_range = 34.0
-	bow_fill.light_energy = 11.0
+	bow_fill.light_energy = 4.0
 	bow_fill.light_color = Color(0.55, 0.80, 0.90)
 	bow_fill.shadow_enabled = false
 	add_child(bow_fill)
@@ -93,6 +94,7 @@ func _physics_process(delta: float) -> void:
 		return
 	_time += delta
 	_fire_cd = maxf(0.0, _fire_cd - delta)
+	damage_flash = maxf(0.0, damage_flash - delta * 2.2)
 
 	var input_dir := Vector2.ZERO
 	if controls and Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
@@ -158,6 +160,7 @@ func take_hit(amount: float) -> void:
 	if not alive:
 		return
 	hull = maxf(0.0, hull - amount)
+	damage_flash = 0.55
 	if hull <= 0.0:
 		alive = false
 		vel = Vector3.ZERO
