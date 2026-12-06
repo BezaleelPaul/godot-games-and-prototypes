@@ -82,7 +82,7 @@ var _surge := 0.0
 var _scan_cd := 0.0
 var _place_timer := 0.0
 var _place_names_used: Dictionary = {}
-var _nav_field := PackedInt32Array()
+var _nav := NavField.new()
 var _nav_timer := 0.0
 
 
@@ -230,44 +230,8 @@ func _add_environment() -> void:
 
 
 func _build_collision() -> void:
-	var body := StaticBody2D.new()
-	body.name = "TrenchWalls"
-	body.collision_layer = 1
-	body.collision_mask = 0
+	var body := CollisionBuilder.build(gen, CELL)
 	add_child(body)
-	# Greedy rectangle merging: far fewer collision shapes than one per row run.
-	var used := PackedByteArray()
-	used.resize(gen.width * gen.height)
-	used.fill(0)
-	for y in gen.height:
-		for x in gen.width:
-			var idx := y * gen.width + x
-			if used[idx] == 1 or gen.is_floor(x, y):
-				continue
-			var max_x := x
-			while max_x + 1 < gen.width and not gen.is_floor(max_x + 1, y) and used[y * gen.width + max_x + 1] == 0:
-				max_x += 1
-			var max_y := y
-			while max_y + 1 < gen.height:
-				var row_ok := true
-				for xx in range(x, max_x + 1):
-					if gen.is_floor(xx, max_y + 1) or used[(max_y + 1) * gen.width + xx] == 1:
-						row_ok = false
-						break
-				if not row_ok:
-					break
-				max_y += 1
-			for yy in range(y, max_y + 1):
-				for xx in range(x, max_x + 1):
-					used[yy * gen.width + xx] = 1
-			var w := (max_x - x + 1) * CELL
-			var h := (max_y - y + 1) * CELL
-			var shape := CollisionShape2D.new()
-			var rect := RectangleShape2D.new()
-			rect.size = Vector2(w, h)
-			shape.shape = rect
-			shape.position = Vector2(x * CELL + w * 0.5, y * CELL + h * 0.5)
-			body.add_child(shape)
 	if OS.is_debug_build() and "--fpslog" in OS.get_cmdline_user_args():
 		print("Collision shapes: %d" % body.get_child_count())
 
@@ -1025,60 +989,12 @@ func _style_label(style_name: String) -> String:
 func _rebuild_nav() -> void:
 	if gen == null or player == null or not player.alive:
 		return
-	var total := gen.width * gen.height
-	if _nav_field.size() != total:
-		_nav_field.resize(total)
-	_nav_field.fill(-1)
-	var c := gen.cell_of(player.global_position)
-	if c.x < 0 or c.y < 0 or c.x >= gen.width or c.y >= gen.height:
-		return
-	if gen.is_wall(c.x, c.y):
-		return
-	var start := c.y * gen.width + c.x
-	_nav_field[start] = 0
-	var queue := PackedInt32Array([start])
-	var head := 0
-	while head < queue.size():
-		var idx := queue[head]
-		head += 1
-		var d := _nav_field[idx]
-		var x := idx % gen.width
-		var y := int(idx / gen.width)
-		for off in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
-			var nx: int = x + int(off.x)
-			var ny: int = y + int(off.y)
-			if nx < 0 or ny < 0 or nx >= gen.width or ny >= gen.height:
-				continue
-			var ni := ny * gen.width + nx
-			if _nav_field[ni] != -1 or gen.is_wall(nx, ny):
-				continue
-			_nav_field[ni] = d + 1
-			queue.append(ni)
+	_nav.rebuild(gen, player.global_position)
 
 
 ## Direction of the next step toward the player, or ZERO if unreachable.
 func nav_dir(from: Vector2) -> Vector2:
-	if gen == null or _nav_field.size() != gen.width * gen.height:
-		return Vector2.ZERO
-	var c := gen.cell_of(from)
-	if c.x < 0 or c.y < 0 or c.x >= gen.width or c.y >= gen.height:
-		return Vector2.ZERO
-	var idx := c.y * gen.width + c.x
-	var d := _nav_field[idx]
-	if d <= 0:
-		return Vector2.ZERO
-	var best := d
-	var best_dir := Vector2.ZERO
-	for off in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
-		var nx: int = c.x + int(off.x)
-		var ny: int = c.y + int(off.y)
-		if nx < 0 or ny < 0 or nx >= gen.width or ny >= gen.height:
-			continue
-		var qd := _nav_field[ny * gen.width + nx]
-		if qd >= 0 and qd < best:
-			best = qd
-			best_dir = Vector2(off)
-	return best_dir.normalized()
+	return _nav.direction(gen, from)
 
 
 func _update_warnings() -> void:

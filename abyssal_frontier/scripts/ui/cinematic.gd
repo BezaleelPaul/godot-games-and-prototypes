@@ -14,6 +14,7 @@ var bar_top: ColorRect
 var bar_bottom: ColorRect
 var panel: PanelContainer
 var speaker_label: Label
+var portrait: TextureRect
 var text_label: Label
 var hint_label: Label
 
@@ -24,6 +25,7 @@ var _hold := 0.0
 var _active := false
 var _unpause_on_finish := false
 var _music_back := "dive"
+var _cutscene := ""
 var _done: Callable = Callable()
 
 
@@ -67,14 +69,27 @@ func _ready() -> void:
 	sb.content_margin_top = 12
 	sb.content_margin_bottom = 12
 	panel.add_theme_stylebox_override("panel", sb)
+	panel.custom_minimum_size = Vector2(940, 168)
 	root.add_child(panel)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 18)
+	panel.add_child(row)
+	portrait = TextureRect.new()
+	portrait.custom_minimum_size = Vector2(132, 132)
+	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	portrait.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	portrait.visible = false
+	row.add_child(portrait)
 	var v := UI.vbox(4)
-	panel.add_child(v)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(v)
 	speaker_label = UI.label("", 13, UI.VIOLET, UI.BODY_BOLD)
 	v.add_child(speaker_label)
 	text_label = UI.body("", 19, Color(0.82, 0.88, 0.94))
 	text_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	text_label.custom_minimum_size = Vector2(880, 0)
+	text_label.custom_minimum_size = Vector2(0, 0)
+	text_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.add_child(text_label)
 	hint_label = UI.label("SPACE // CONTINUE      ESC // SKIP", 11, Color(0.42, 0.52, 0.62), UI.BODY_BOLD)
 	v.add_child(hint_label)
@@ -90,6 +105,7 @@ func _layout() -> void:
 
 
 func play(id: String, done := Callable(), music_back := "dive") -> void:
+	_cutscene = id
 	_slides = GameState.cutscene(id)
 	if _slides.is_empty():
 		if done.is_valid():
@@ -116,10 +132,33 @@ func _show_slide(i: int) -> void:
 	stage.motif = String(slide.get("motif", "trench"))
 	stage.reset()
 	speaker_label.text = String(slide.get("speaker", "")).to_upper()
+	_update_portrait(String(slide.get("speaker", "")))
 	text_label.text = String(slide.get("text", ""))
 	text_label.visible_characters = 0
 	_typed = 0.0
 	_hold = 0.0
+
+
+## Speaking character gets a portrait; the state tracks how far the story has run.
+func _update_portrait(speaker: String) -> void:
+	var who := ""
+	if speaker.findn("VALE") >= 0:
+		who = "vale"
+	elif speaker.findn("KESTREL") >= 0:
+		who = "kestrel"
+	if who == "":
+		portrait.visible = false
+		return
+	var late := _cutscene in ["to_7", "to_8", "sever", "dawn"]
+	var fraught := _cutscene in ["to_5", "to_6", "warden"]
+	var state := 0
+	if fraught:
+		state = 1
+	elif late:
+		state = 2
+	var path := "res://assets/portraits/%s_%d.png" % [who, state]
+	portrait.texture = load(path) if ResourceLoader.exists(path) else null
+	portrait.visible = portrait.texture != null
 
 
 func _process(delta: float) -> void:
@@ -184,7 +223,12 @@ func _unhandled_input(event: InputEvent) -> void:
 ## Inner stage: draws each motif procedurally, consistent with the hand-built style.
 class Stage extends Node2D:
 
-	var motif := "trench"
+	var motif := "trench":
+		set(value):
+			motif = value
+			var path := "res://assets/textures/cine_%s.png" % value
+			art = load(path) if ResourceLoader.exists(path) else null
+	var art: Texture2D = null
 	var _t := 0.0
 	var _acc := 0.0
 	var _seed := 0.0
@@ -212,26 +256,47 @@ class Stage extends Node2D:
 		var size := get_viewport_rect().size
 		var w := size.x
 		var h := size.y
-		# Vertical water gradient.
-		var steps := 24
-		for i in steps:
-			var f := float(i) / float(steps - 1)
-			var col: Color = DEEP_2.lerp(DEEP, f)
-			var light := _top_light()
-			col = col.lerp(light, 0.55 * pow(1.0 - f, 2.2))
-			draw_rect(Rect2(0, h * f - 1.0, w, h / float(steps) + 2.0), col)
+		if art != null:
+			_art(w, h)
+		else:
+			# Vertical water gradient.
+			var steps := 24
+			for i in steps:
+				var f := float(i) / float(steps - 1)
+				var col: Color = DEEP_2.lerp(DEEP, f)
+				var light := _top_light()
+				col = col.lerp(light, 0.55 * pow(1.0 - f, 2.2))
+				draw_rect(Rect2(0, h * f - 1.0, w, h / float(steps) + 2.0), col)
+			match motif:
+				"trench": _trench(w, h)
+				"ship": _ship(w, h)
+				"shard": _shard(w, h)
+				"eye": _eye(w, h)
+				"vote": _vote(w, h)
+				"warden": _warden(w, h)
+				"beacon": _beacon(w, h)
+				"dawn": _dawn(w, h)
+				"sever": _sever(w, h)
 		_dust(w, h)
-		match motif:
-			"trench": _trench(w, h)
-			"ship": _ship(w, h)
-			"shard": _shard(w, h)
-			"eye": _eye(w, h)
-			"vote": _vote(w, h)
-			"warden": _warden(w, h)
-			"beacon": _beacon(w, h)
-			"dawn": _dawn(w, h)
-			"sever": _sever(w, h)
 		_bubbles(w, h)
+
+	## Rendered key art: a slow drift and a pulse of light from the surface, so
+	## the still frame still breathes. Falls back to the vector scenes above.
+	func _art(w: float, h: float) -> void:
+		var drift := Vector2(sin(_t * 0.09) * 7.0, cos(_t * 0.06) * 5.0)
+		var rw := w * 1.05
+		var rh := h * 1.05
+		draw_texture_rect(art, Rect2((w - rw) * 0.5 + drift.x,
+				(h - rh) * 0.5 + drift.y, rw, rh), false)
+		var tint := _top_light()
+		# Feather the surface light in bands; a single rect leaves a hard edge.
+		var bands := 10
+		var band_h := h * 0.34 / float(bands)
+		var pulse := 0.75 + 0.25 * sin(_t * 0.7)
+		for i in bands:
+			var a := 0.11 * (1.0 - float(i) / float(bands)) * pulse
+			draw_rect(Rect2(0, band_h * i, w, band_h + 1.0),
+					Color(tint.r, tint.g, tint.b, a))
 
 	func _top_light() -> Color:
 		match motif:

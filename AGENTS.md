@@ -35,7 +35,8 @@ Rules:
 
 | Path | What |
 | --- | --- |
-| `abyssal_frontier/` | main game, 2D, GL Compatibility, 193+ checks |
+| `abyssal_frontier/` | main game, 2D, GL Compatibility, 223+ checks |
+| `docs/` | `ARCHITECTURE.md` (module map + open debt), `DESIGN.md` (implementation reference) |
 | `godot_4_menu/` | menu prototype |
 | `starter_template/` | scaffold |
 

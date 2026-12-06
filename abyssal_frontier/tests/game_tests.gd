@@ -11,6 +11,7 @@ func _ready() -> void:
 	print("=== ABYSSAL FRONTIER :: GAME TESTS ===")
 	await get_tree().process_frame
 	_test_generator()
+	_test_world_modules()
 	_test_resonance()
 	await _test_world()
 	await _test_open_map()
@@ -63,6 +64,38 @@ func _test_generator() -> void:
 	check(big.floor_cells.size() > 4000, "open map has a large amount of open water")
 	check(big.shard_cells.is_empty(), "open map has no gated shards")
 	check(big.ore_cells.size() >= 40, "open map is rich in salvage")
+
+
+func _test_world_modules() -> void:
+	# CollisionBuilder merges the wall grid into a handful of rectangles.
+	var gen := LevelGenerator.new()
+	gen.generate(0, 4242, false)
+	var body := CollisionBuilder.build(gen, LevelGenerator.CELL)
+	var shapes := body.get_child_count()
+	check(shapes > 0, "collision builder produces wall shapes")
+	check(shapes < gen.width * gen.height / 4, "collision builder merges wall rectangles")
+	body.free()
+
+	# NavField: every reachable cell steps downhill toward the player.
+	var nav := NavField.new()
+	nav.rebuild(gen, gen.world_pos(gen.spawn))
+	var target := Vector2i(-1, -1)
+	for y in gen.height:
+		for x in gen.width:
+			if gen.is_floor(x, y) and gen.distance[y * gen.width + x] >= 6:
+				target = Vector2i(x, y)
+				break
+		if target.x >= 0:
+			break
+	check(target.x >= 0, "nav test finds a distant reachable cell")
+	if target.x >= 0:
+		var step := nav.direction(gen, gen.world_pos(target))
+		check(absf(step.length() - 1.0) < 0.01, "nav field returns a unit step direction")
+		var here := gen.distance[target.y * gen.width + target.x]
+		var nx := target.x + int(step.x)
+		var ny := target.y + int(step.y)
+		check(gen.distance[ny * gen.width + nx] < here, "nav step lowers distance to the player")
+	check(nav.direction(gen, Vector2(-99999, -99999)) == Vector2.ZERO, "nav field is safe off-grid")
 
 
 func _test_resonance() -> void:
