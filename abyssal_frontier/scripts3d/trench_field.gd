@@ -1,0 +1,143 @@
+class_name TrenchField3D
+extends RefCounted
+## Analytic trench: a union of tapered capsule corridors.
+##
+## Collision is a distance query rather than a mesh, so the hull can never
+## wedge: it is always pushed back to the nearest point inside the tunnel and
+## the outward velocity is removed. The visual mesh is built separately.
+
+var a := PackedVector3Array()
+var b := PackedVector3Array()
+var ra := PackedFloat32Array()
+var rb := PackedFloat32Array()
+
+var node_pos := PackedVector3Array()
+var node_r := PackedFloat32Array()
+var seg_a := PackedInt32Array()
+var seg_b := PackedInt32Array()
+
+var start_pos := Vector3.ZERO
+var exit_pos := Vector3.ZERO
+var shard_pos := Vector3.ZERO
+var enemy_pos: Array[Vector3] = []
+var route: Array[Vector3] = []
+
+
+func add_segment(p0: Vector3, p1: Vector3, r0: float, r1: float) -> void:
+	a.append(p0)
+	b.append(p1)
+	ra.append(r0)
+	rb.append(r1)
+	seg_a.append(-1)
+	seg_b.append(-1)
+
+
+func add_segment_i(ia: int, ib: int, r0: float, r1: float) -> void:
+	a.append(node_pos[ia])
+	b.append(node_pos[ib])
+	ra.append(r0)
+	rb.append(r1)
+	seg_a.append(ia)
+	seg_b.append(ib)
+
+
+func add_node(p: Vector3, r: float) -> int:
+	node_pos.append(p)
+	node_r.append(r)
+	return node_pos.size() - 1
+
+
+func segment_count() -> int:
+	return a.size()
+
+
+## Nearest boundary of the corridor union. `clearance` is positive inside.
+func query(p: Vector3) -> Dictionary:
+	var best_clear := -1.0e20
+	var best_q := Vector3.ZERO
+	var best_normal := Vector3.UP
+	var best_radius := 1.0
+	var best_dir := Vector3.FORWARD
+	for i in a.size():
+		var ab := b[i] - a[i]
+		var l2 := ab.length_squared()
+		var t := 0.0
+		if l2 > 0.0001:
+			t = clampf((p - a[i]).dot(ab) / l2, 0.0, 1.0)
+		var q := a[i] + ab * t
+		var r := lerpf(ra[i], rb[i], t)
+		var d := p.distance_to(q)
+		var clear := r - d
+		if clear > best_clear:
+			best_clear = clear
+			best_q = q
+			best_radius = r
+			var n := p - q
+			best_normal = n.normalized() if n.length() > 0.001 else Vector3.UP
+			best_dir = ab.normalized() if l2 > 0.0001 else Vector3.FORWARD
+	return {
+		"clearance": best_clear,
+		"nearest": best_q,
+		"radius": best_radius,
+		"normal": best_normal,
+		"dir": best_dir,
+	}
+
+
+func build_slice(seed_value: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value
+	var pos := Vector3.ZERO
+	var yaw := 0.0
+	var pitch := -0.05
+	var radius := 8.0
+	start_pos = pos
+	var prev_node := add_node(pos, radius)
+	route.append(pos)
+
+	for i in range(16):
+		yaw += rng.randf_range(-0.42, 0.42)
+		pitch = clampf(pitch + rng.randf_range(-0.09, 0.09), -0.34, 0.16)
+		var dir := Vector3(sin(yaw), pitch, -cos(yaw)).normalized()
+		var step := rng.randf_range(15.0, 23.0)
+		var next := pos + dir * step
+		var r2 := clampf(radius + rng.randf_range(-1.4, 1.4), 6.5, 10.5)
+		var next_node := add_node(next, r2)
+		add_segment_i(prev_node, next_node, radius, r2)
+		prev_node = next_node
+		pos = next
+		radius = r2
+		route.append(pos)
+		if i == 4 or i == 9:
+			_make_branch(rng, prev_node, pos, radius, yaw, i)
+		if i == 6 or i == 12:
+			enemy_pos.append(pos + Vector3(rng.randf_range(-2, 2), 0,
+				rng.randf_range(-2, 2)))
+
+	exit_pos = pos
+	# The shard chamber is the end of the last branch.
+	if shard_pos == Vector3.ZERO:
+		shard_pos = pos + Vector3(0, 3, 0)
+
+
+func _make_branch(rng: RandomNumberGenerator, origin_node: int, origin: Vector3,
+		radius: float, yaw: float, index: int) -> void:
+	var side := 1.0 if rng.randf() > 0.5 else -1.0
+	var dir := Vector3(sin(yaw + side * 1.15), rng.randf_range(-0.12, 0.14),
+		-cos(yaw + side * 1.15)).normalized()
+	var p := origin
+	var r := radius * 0.92
+	var node := origin_node
+	for step in range(3):
+		var nxt := p + dir * rng.randf_range(10.0, 15.0)
+		var nxt_node := add_node(nxt, r * 1.06)
+		add_segment_i(node, nxt_node, r, r * 1.06)
+		node = nxt_node
+		p = nxt
+		r *= 1.06
+		dir = (dir + Vector3(rng.randf_range(-0.18, 0.18),
+			rng.randf_range(-0.10, 0.10), rng.randf_range(-0.18, 0.18))).normalized()
+	# Widen the final chamber.
+	node_r[node] = maxf(r, 12.0)
+	if index == 9:
+		shard_pos = p
