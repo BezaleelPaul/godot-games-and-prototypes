@@ -84,41 +84,65 @@ func query(p: Vector3) -> Dictionary:
 	}
 
 
+const SECTOR_SHAPE := [
+	{"nodes": 16, "rmin": 7.0, "rmax": 9.5, "branches": 2, "pitch": -0.05, "loop": true},
+	{"nodes": 18, "rmin": 5.8, "rmax": 8.0, "branches": 3, "pitch": -0.08, "loop": true},
+	{"nodes": 16, "rmin": 6.5, "rmax": 9.0, "branches": 2, "pitch": -0.05, "loop": false},
+	{"nodes": 18, "rmin": 5.4, "rmax": 7.6, "branches": 2, "pitch": -0.12, "loop": true},
+	{"nodes": 16, "rmin": 6.0, "rmax": 8.5, "branches": 2, "pitch": -0.10, "loop": false},
+	{"nodes": 18, "rmin": 6.5, "rmax": 9.5, "branches": 3, "pitch": -0.04, "loop": true},
+	{"nodes": 20, "rmin": 7.5, "rmax": 11.0, "branches": 2, "pitch": -0.02, "loop": true},
+	{"nodes": 16, "rmin": 6.0, "rmax": 8.0, "branches": 2, "pitch": -0.08, "loop": false},
+	{"nodes": 18, "rmin": 7.0, "rmax": 10.0, "branches": 2, "pitch": -0.09, "loop": true},
+]
+
+
 func build_slice(seed_value: int) -> void:
+	build_sector(0, seed_value)
+
+
+func build_sector(index: int, seed_value: int) -> void:
+	var shape: Dictionary = SECTOR_SHAPE[clampi(index, 0, SECTOR_SHAPE.size() - 1)]
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 	var pos := Vector3.ZERO
 	var yaw := 0.0
-	var pitch := -0.05
-	var radius := 8.0
+	var pitch: float = shape["pitch"]
+	var radius: float = (shape["rmin"] + shape["rmax"]) * 0.5
 	start_pos = pos
 	var prev_node := add_node(pos, radius)
 	route.append(pos)
 
-	for i in range(16):
+	var nodes: int = shape["nodes"]
+	var branches: int = shape["branches"]
+	var branch_at: Array[int] = []
+	for b in range(branches):
+		branch_at.append(3 + int(round(float(b) * float(nodes - 4) / float(maxi(1, branches)))))
+	for i in range(nodes):
 		yaw += rng.randf_range(-0.42, 0.42)
 		pitch = clampf(pitch + rng.randf_range(-0.09, 0.09), -0.34, 0.16)
 		var dir := Vector3(sin(yaw), pitch, -cos(yaw)).normalized()
 		var step := rng.randf_range(15.0, 23.0)
 		var next := pos + dir * step
-		var r2 := clampf(radius + rng.randf_range(-1.6, 1.6), 5.8, 10.5)
+		var r2 := clampf(radius + rng.randf_range(-1.6, 1.6), shape["rmin"], shape["rmax"])
 		# Occasional chambers widen the passage into a room.
-		if i == 5 or i == 11:
-			r2 = minf(r2 * 1.35, 13.0)
+		if i == int(nodes * 0.3) or i == int(nodes * 0.7):
+			r2 = minf(r2 * 1.35, 13.5)
 		var next_node := add_node(next, r2)
 		add_segment_i(prev_node, next_node, radius, r2)
 		prev_node = next_node
 		pos = next
 		radius = r2
 		route.append(pos)
-		if i == 4 or i == 9:
+		if i in branch_at:
 			_make_branch(rng, prev_node, pos, radius, yaw, i)
-		if i == 3 or i == 6 or i == 12 or i == 14:
+		if i == 3 or i == 6 or i == int(nodes * 0.75) or i == nodes - 2:
 			enemy_pos.append(pos + Vector3(rng.randf_range(-2, 2), 1.2,
 				rng.randf_range(-2, 2)))
 
 	# A loop makes the cave a network instead of a single corridor snake.
-	add_segment_i(3, 8, 6.2, 6.2)
+	if bool(shape["loop"]) and nodes > 9:
+		add_segment_i(3, mini(8, nodes - 2), 6.2, 6.2)
 
 	exit_pos = pos
 	# The shard chamber is the end of the last branch.

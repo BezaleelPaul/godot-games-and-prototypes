@@ -97,6 +97,10 @@ func _build() -> void:
 	var archive_row: MenuRow = MenuRow.new().setup("04", "HALCYON ARCHIVE", "19 ENTRIES", UI.VIOLET)
 	archive_row.pressed.connect(_on_archive)
 	menu.add_child(archive_row)
+
+	var dive3d_row: MenuRow = MenuRow.new().setup("05", "3D DIVE", "TRENCH PROTOTYPE", UI.CYAN)
+	dive3d_row.pressed.connect(_on_3d_dive)
+	menu.add_child(dive3d_row)
 	col.add_child(menu)
 
 	_save_note = UI.micro("", Color(0.44, 0.62, 0.65), 10)
@@ -227,6 +231,11 @@ func _animate() -> void:
 	var tw2 := create_tween().set_loops()
 	tw2.tween_property(_signal_label, "modulate:a", 0.35, 0.9)
 	tw2.tween_property(_signal_label, "modulate:a", 1.0, 0.9)
+
+
+func _on_3d_dive() -> void:
+	AudioManager.play_sfx("dive", -2.0)
+	Fader.go_to("res://scenes3d/Dive3D.tscn")
 
 
 func _on_new_dive() -> void:

@@ -110,7 +110,7 @@ static func _make_ring(c: Vector3, r: float, right: Vector3, up: Vector3,
 		nrm.append((c - p).normalized())
 		var shade := 0.66 + 0.40 * clampf(n * 0.5 + 0.5, 0.0, 1.0)
 		var low := clampf(-(p.y - c.y) / maxf(r, 0.1), 0.0, 1.0)
-		var base := Color(0.34, 0.40, 0.41).darkened(0.35 * low)
+		var base := Color(0.92, 0.96, 1.0).darkened(0.22 * low)
 		col.append(Color(base.r * shade, base.g * shade, base.b * shade))
 	return {"p": pts, "n": nrm, "c": col, "center": c}
 

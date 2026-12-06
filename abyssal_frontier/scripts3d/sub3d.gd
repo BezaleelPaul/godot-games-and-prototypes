@@ -30,6 +30,7 @@ var depth := 0.0
 var lights_on := true
 var controls := true
 var damage_flash := 0.0
+var depth_base := 0.0
 
 var _start_y := 0.0
 var _fire_cd := 0.0
@@ -126,7 +127,7 @@ func _physics_process(delta: float) -> void:
 	var target_basis := Basis.looking_at(face, up)
 	global_basis = global_basis.slerp(target_basis, 1.0 - exp(-7.0 * delta)).orthonormalized()
 
-	depth = _start_y - global_position.y
+	depth = depth_base + (_start_y - global_position.y)
 	o2 = maxf(0.0, o2 - 0.45 * delta)
 	if lights_on:
 		battery = maxf(0.0, battery - 0.25 * delta)
@@ -148,6 +149,10 @@ func _clamp_to_trench() -> void:
 		var vn: float = vel.dot(q.normal)
 		if vn > 0.0:
 			vel -= q.normal * vn
+
+
+func snap_depth() -> void:
+	_start_y = global_position.y
 
 
 func toggle_lights() -> void:
