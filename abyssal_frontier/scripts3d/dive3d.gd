@@ -1089,7 +1089,7 @@ func _build_pause() -> void:
 		get_tree().paused = false
 		get_tree().reload_current_scene())
 	v.add_child(restart)
-	var menu := UI.button("MAIN MENU", UI.MUTED, 360, 42, 17)
+	var menu := UI.button("TITLE SCREEN", UI.MUTED, 360, 42, 17)
 	menu.pressed.connect(func():
 		get_tree().paused = false
 		Fader.go_to("res://scenes/MainMenu.tscn"))

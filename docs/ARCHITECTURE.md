@@ -3,6 +3,11 @@
 How the Abyssal Frontier codebase is laid out, and where the remaining debt is.
 Numbers are taken from the code, not from intent.
 
+> **Status:** the **3D build is the game** and the boot scene
+> (`scenes3d/Dive3D.tscn`, `scripts3d/`). The 2D modules documented below are
+> the archived prototype: still present, still covered by GameTests and
+> FlowTest, but unreachable from the UI unless you launch with `-- --2d`.
+
 ## Entry points
 
 | Piece | File |

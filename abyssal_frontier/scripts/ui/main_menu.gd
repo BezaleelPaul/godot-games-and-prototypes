@@ -17,9 +17,12 @@ var _save_note: Label
 var _glow: Label
 var _signal_label: Label
 var _confirm_action := "dive"
+## 3D is the game; the 2D prototype only appears with `-- --2d`.
+var _legacy_2d := false
 
 
 func _ready() -> void:
+	_legacy_2d = "--2d" in OS.get_cmdline_user_args()
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	AudioManager.play_music("menu", 1.2)
 	AudioManager.stop_ambience(0.8)
@@ -84,43 +87,46 @@ func _build() -> void:
 	# Primary actions: one row each, index and status on the same line.
 	var menu := UI.vbox(0)
 	menu.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	_new_button = MenuRow.new().setup("01", "NEW DIVE", "STANDARD DESCENT", UI.CYAN)
+	_new_button = MenuRow.new().setup("01", "NEW DIVE",
+		"STANDARD DESCENT" if _legacy_2d else "9 SECTORS  //  8,000 M", UI.CYAN)
 	_new_button.pressed.connect(_on_new_dive)
 	menu.add_child(_new_button)
 
-	_continue_button = MenuRow.new().setup("02", "CONTINUE DIVE", "", UI.AMBER)
-	_continue_button.pressed.connect(_on_continue)
-	menu.add_child(_continue_button)
-
-	var open_row: MenuRow = MenuRow.new().setup("03", "OPEN MAP", "FREE DIVE", UI.CYAN)
-	open_row.pressed.connect(_on_open_map)
-	menu.add_child(open_row)
-
-	var archive_row: MenuRow = MenuRow.new().setup("04", "HALCYON ARCHIVE", "19 ENTRIES", UI.VIOLET)
-	archive_row.pressed.connect(_on_archive)
-	menu.add_child(archive_row)
-
-	# The 3D build is a separate experience, so it gets its own labelled band
-	# instead of looking like a fifth item in the list.
-	menu.add_child(UI.spacer(8))
-	var band := HBoxContainer.new()
-	band.add_theme_constant_override("separation", 10)
-	var band_rule := ColorRect.new()
-	band_rule.color = UI.AMBER
-	band_rule.custom_minimum_size = Vector2(2, 14)
-	band_rule.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	band.add_child(band_rule)
-	band.add_child(UI.micro("3D PROTOTYPE  ·  EXPERIMENTAL  ·  F2", UI.AMBER, 10))
-	menu.add_child(band)
-
-	var dive3d_row: MenuRow = MenuRow.new().setup("05", "3D DIVE", "TRENCH PROTOTYPE", UI.AMBER)
-	dive3d_row.pressed.connect(_on_3d_dive)
+	# F2 always jumps straight into the trench.
 	var sc := Shortcut.new()
 	var ev := InputEventKey.new()
 	ev.physical_keycode = KEY_F2
 	sc.events = [ev]
-	dive3d_row.shortcut = sc
-	menu.add_child(dive3d_row)
+	_new_button.shortcut = sc
+
+	if _legacy_2d:
+		_continue_button = MenuRow.new().setup("02", "CONTINUE DIVE", "", UI.AMBER)
+		_continue_button.pressed.connect(_on_continue)
+		menu.add_child(_continue_button)
+
+		var open_row: MenuRow = MenuRow.new().setup("03", "OPEN MAP", "FREE DIVE", UI.CYAN)
+		open_row.pressed.connect(_on_open_map)
+		menu.add_child(open_row)
+
+		var archive_row: MenuRow = MenuRow.new().setup("04", "HALCYON ARCHIVE", "19 ENTRIES", UI.VIOLET)
+		archive_row.pressed.connect(_on_archive)
+		menu.add_child(archive_row)
+
+		menu.add_child(UI.spacer(8))
+		var band := HBoxContainer.new()
+		band.add_theme_constant_override("separation", 10)
+		var band_rule := ColorRect.new()
+		band_rule.color = UI.AMBER
+		band_rule.custom_minimum_size = Vector2(2, 14)
+		band_rule.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		band.add_child(band_rule)
+		band.add_child(UI.micro("3D PROTOTYPE  ·  EXPERIMENTAL", UI.AMBER, 10))
+		menu.add_child(band)
+
+		var dive3d_row: MenuRow = MenuRow.new().setup("05", "3D DIVE", "TRENCH PROTOTYPE", UI.AMBER)
+		dive3d_row.pressed.connect(_on_3d_dive)
+		menu.add_child(dive3d_row)
+
 	col.add_child(menu)
 
 	_save_note = UI.micro("", Color(0.44, 0.62, 0.65), 10)
@@ -197,6 +203,13 @@ func _make_overlay_host(panel: Control) -> Control:
 
 
 func _meta_line() -> String:
+	if not _legacy_2d:
+		return "BEST DEPTH %s M   //   DIVES %d   //   KILLS %d   //   SECTORS %d" % [
+			_thousands(float(GameState.meta.get("3d_best_depth", 0))),
+			int(GameState.meta.get("3d_runs", 0)),
+			int(GameState.meta.get("3d_kills", 0)),
+			int(GameState.meta.get("3d_sectors", 0)),
+		]
 	var r := "BEST DEPTH %s M   //   DIVES %d   //   KILLS %d   //   SURGE %02d   //   VICTORIES %d" % [
 		_thousands(float(GameState.meta.get("best_depth", 0))),
 		int(GameState.meta.get("runs", 0)),
@@ -220,6 +233,11 @@ func _thousands(v: float) -> String:
 
 
 func _refresh_save_state() -> void:
+	if _continue_button == null:
+		# The 3D run persists telemetry, not a checkpoint; the bottom strip
+		# already carries it, so this line just explains the entry point.
+		_save_note.text = "PRESS ENTER OR F2  ·  DIVE START IMMEDIATELY"
+		return
 	var has := GameState.has_save()
 	_continue_button.disabled = not has
 	if has:
@@ -259,6 +277,9 @@ func _on_3d_dive() -> void:
 
 
 func _on_new_dive() -> void:
+	if not _legacy_2d:
+		_on_3d_dive()
+		return
 	_confirm_action = "dive"
 	if GameState.has_save():
 		_confirm_layer.visible = true
