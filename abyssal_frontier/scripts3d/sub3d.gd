@@ -7,7 +7,14 @@ extends CharacterBody3D
 
 signal fired(from: Vector3, dir: Vector3)
 
-const HULL_RADIUS := 1.15
+const HULL_SHADER := preload("res://shaders/hull_triplanar.gdshader")
+const HULL_ALBEDO := preload("res://assets/textures3d/hull_albedo.png")
+const HULL_NORMAL := preload("res://assets/textures3d/hull_normal.png")
+const HULL_ROUGH := preload("res://assets/textures3d/hull_rough.png")
+const HULL_METAL := preload("res://assets/textures3d/hull_metal.png")
+const HULL_AO := preload("res://assets/textures3d/hull_ao.png")
+
+const HULL_RADIUS := 0.78
 const BASE_SPEED := 11.0
 const BOOST_SPEED := 18.0
 const ACCEL := 30.0
@@ -55,7 +62,7 @@ func _ready() -> void:
 	var shape := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
 	cap.radius = HULL_RADIUS
-	cap.height = 4.4
+	cap.height = 3.5
 	shape.shape = cap
 	shape.rotation = Vector3(PI * 0.5, 0.0, 0.0)
 	add_child(shape)
@@ -65,8 +72,9 @@ func _ready() -> void:
 		var packed: PackedScene = load(path)
 		if packed:
 			model = packed.instantiate()
-			model.scale = Vector3.ONE * 0.88
+			model.scale = Vector3.ONE * 1.0
 			add_child(model)
+			_apply_hull_material(model)
 
 	_lamp = SpotLight3D.new()
 	_lamp.position = Vector3(0.0, 0.15, -3.4)
@@ -101,7 +109,7 @@ func _ready() -> void:
 	_engine_glow = OmniLight3D.new()
 	_engine_glow.position = Vector3(0.0, 0.0, 2.3)
 	_engine_glow.omni_range = 9.0
-	_engine_glow.light_energy = 0.8
+	_engine_glow.light_energy = 0.45
 	_engine_glow.light_color = Color(1.0, 0.55, 0.22)
 	add_child(_engine_glow)
 
@@ -149,7 +157,7 @@ func _physics_process(delta: float) -> void:
 	o2 = maxf(0.0, o2 - 0.45 * delta)
 	if lights_on:
 		battery = maxf(0.0, battery - 0.25 * delta)
-	_engine_glow.light_energy = 0.7 + (1.6 if boosting else 0.0) + sin(_time * 9.0) * 0.18
+	_engine_glow.light_energy = 0.40 + (1.4 if boosting else 0.0) + sin(_time * 9.0) * 0.12
 	if _engine:
 		var spd_now := vel.length()
 		_engine.pitch_scale = 0.82 + spd_now * 0.022
@@ -175,6 +183,27 @@ func _clamp_to_trench() -> void:
 
 func snap_depth() -> void:
 	_start_y = global_position.y
+
+
+## Painted-metal shader on the pressure hull and plating; trim, rubber, glass
+## and the emissive lenses keep the materials authored in Blender.
+func _apply_hull_material(root: Node) -> void:
+	var mat := ShaderMaterial.new()
+	mat.shader = HULL_SHADER
+	mat.set_shader_parameter("albedo_tex", HULL_ALBEDO)
+	mat.set_shader_parameter("normal_tex", HULL_NORMAL)
+	mat.set_shader_parameter("rough_tex", HULL_ROUGH)
+	mat.set_shader_parameter("metal_tex", HULL_METAL)
+	mat.set_shader_parameter("ao_tex", HULL_AO)
+	mat.set_shader_parameter("tex_scale", 0.42)
+	for mi in root.find_children("*", "MeshInstance3D", true, false):
+		var mesh: Mesh = mi.mesh
+		if mesh == null:
+			continue
+		for s in range(mesh.get_surface_count()):
+			var m: Material = mesh.surface_get_material(s)
+			if m != null and m.resource_name.to_lower().contains("hull"):
+				mi.set_surface_override_material(s, mat)
 
 
 func toggle_lights() -> void:

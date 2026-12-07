@@ -27,7 +27,8 @@ Shift boost, F lights, Esc release mouse, R restart.
 | Textures | `assets/textures3d/` | Procedural PBR set: albedo, normal, cavity AO, roughness, sediment; `tools/art/build_rock_textures.py` |
 | Rock shader | `shaders/rock_triplanar.gdshader` | Triplanar albedo + normal + AO + roughness, sediment on up-facing rock, distance haze |
 | Grade | `shaders/post_grade.gdshader` | Screen grade under the HUD: contrast, split-tone, edge aberration, vignette, grain |
-| NEREID model | `assets/models/nereid.glb` | Exported by `tools/art/build_nereid.py` (~8.2k tris) |
+| NEREID model | `assets/models/nereid.glb` | Crew sphere, equipment body, sail, twin ducted thrusters, tanks, landing frame and manipulator arm; `tools/art/build_nereid.py` (~13.7k tris) |
+| Hull material | `shaders/hull_triplanar.gdshader` + `assets/textures3d/hull_*.png` | Painted metal with panel seams, chipped paint, rust weeps and a Fresnel rim; `tools/art/build_hull_textures.py` |
 | Angler model | `assets/models/angler3d.glb` | Jaw/tail/lure nodes for procedural animation; `tools/art/build_angler3d.py` |
 | Creatures | `scripts3d/creature3d.gd` | Patrol, chase when lit, bite, two torpedo hits to kill |
 

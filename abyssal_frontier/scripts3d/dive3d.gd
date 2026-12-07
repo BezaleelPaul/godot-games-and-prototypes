@@ -760,8 +760,8 @@ func _build_camera() -> void:
 func _snap_camera() -> void:
 	var basis := Basis.from_euler(Vector3(pitch, yaw, 0.0))
 	var fwd := -basis.z
-	camera.global_position = sub.global_position - fwd * 9.4 + basis * Vector3(6.2, 3.0, 0.0)
-	camera.look_at(sub.global_position + fwd * 6.0 + Vector3.UP * 0.4, Vector3.UP)
+	camera.global_position = sub.global_position - fwd * 6.6 + basis * Vector3(3.4, 2.4, 0.0)
+	camera.look_at(sub.global_position + fwd * 5.2 + Vector3.UP * 0.35, Vector3.UP)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -781,12 +781,12 @@ func _process(delta: float) -> void:
 	_time += delta
 	var basis := Basis.from_euler(Vector3(pitch, yaw, 0.0))
 	var fwd := -basis.z
-	var desired := sub.global_position - fwd * 9.4 + basis * Vector3(6.2, 3.0, 0.0)
+	var desired := sub.global_position - fwd * 6.6 + basis * Vector3(3.4, 2.4, 0.0)
 	var q := field.query(desired)
 	if q.clearance < 1.2:
 		desired = q.nearest + q.normal * maxf(0.4, q.radius - 1.2)
 	camera.global_position = camera.global_position.lerp(desired, 1.0 - exp(-9.0 * delta))
-	camera.look_at(sub.global_position + fwd * 6.0 + Vector3.UP * 0.4, Vector3.UP)
+	camera.look_at(sub.global_position + fwd * 5.2 + Vector3.UP * 0.35, Vector3.UP)
 
 	if _shard:
 		_shard.rotate_y(delta * 0.55)
