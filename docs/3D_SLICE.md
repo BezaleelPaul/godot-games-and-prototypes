@@ -30,7 +30,7 @@ Shift boost, F lights, Esc release mouse, R restart.
 | NEREID model | `assets/models/nereid.glb` | Crew sphere, equipment body, sail, twin ducted thrusters, tanks, landing frame and manipulator arm; `tools/art/build_nereid.py` (~13.7k tris) |
 | Hull material | `shaders/hull_triplanar.gdshader` + `assets/textures3d/hull_*.png` | Painted metal with panel seams, chipped paint, rust weeps and a Fresnel rim; `tools/art/build_hull_textures.py` |
 | Angler model | `assets/models/angler3d.glb` | Jaw/tail/lure nodes for procedural animation; `tools/art/build_angler3d.py` |
-| Creatures | `scripts3d/creature3d.gd` | Lofted 2.6 m angler: hinged jaw, plate fins, teeth, illicium with a glowing esca; patrol, chase when lit, bite, two torpedo hits |
+| Creatures | `scripts3d/creature3d.gd` | Lofted 2.6 m angler skinned to a six-bone spine; baked Swim/Bite actions, jaw and lure bones; patrol, chase when lit, bite, two torpedo hits |
 | Fish skin | `assets/textures3d/fish_albedo.png` + `fish_normal.png` | Mottled hide, object-space triplanar; `tools/art/build_fish_textures.py` |
 
 Collision is a distance query against the corridor field, not mesh physics. The
@@ -156,6 +156,21 @@ Run results persist to `GameState.meta` under `3d_runs`, `3d_kills`,
   fire, hull hit, kill, shard and gate events use the existing `AudioManager`
   SFX set.
 - Esc opens a pause panel (resume / restart / main menu) and pauses the tree.
+
+## Creature animation
+
+The angler is skinned, not assembled from pivoting chunks. `build_angler3d.py`
+creates a six-bone chain from head to tail with linear weights along the body
+axis, plus `jaw` and `lure` bones, and bakes two actions into the GLB:
+
+| Action | Frames | Content |
+| --- | --- | --- |
+| `Swim` | 48 | travelling sine wave, amplitude growing toward the tail; loops |
+| `Bite` | 22 | jaw opens to 0.55 rad and closes; queued back to `Swim` |
+
+`Creature3D` plays `Swim` on ready and triggers `Bite` when it attacks, so the
+body bends instead of a tail chunk rotating through the torso. The lure light
+rides a `BoneAttachment3D` on the `lure` bone, so it follows the sway.
 
 ## Damage model
 

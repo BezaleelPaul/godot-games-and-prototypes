@@ -34,8 +34,7 @@ var _bite_cd := 0.0
 var _time := 0.0
 var _flash := 0.0
 var _model: Node3D
-var _jaw: Node3D
-var _tail: Node3D
+var _anim: AnimationPlayer
 var _lure_light: OmniLight3D
 var _base_scale := Vector3.ONE
 
@@ -51,17 +50,36 @@ func _ready() -> void:
 			add_child(_model)
 			_base_scale = _model.scale
 			_apply_skin(_model)
-	_jaw = find_child("Jaw", true, false)
-	_tail = find_child("Tail", true, false)
-	var lure := find_child("Lure", true, false)
-	if lure:
-		_lure_light = OmniLight3D.new()
-		_lure_light.light_color = Color(0.42, 0.95, 1.0)
-		_lure_light.light_energy = 28.0
-		_lure_light.omni_range = 14.0
-		_lure_light.shadow_enabled = false
-		lure.add_child(_lure_light)
+	_setup_animation()
 	_wander_target = home
+
+
+## The fish is skinned to a spine, so motion comes from the baked Swim/Bite
+## actions rather than rotating rigid chunks.
+func _setup_animation() -> void:
+	_anim = find_child("AnimationPlayer", true, false) as AnimationPlayer
+	if _anim:
+		var names := _anim.get_animation_list()
+		if names.has("Swim"):
+			_anim.get_animation("Swim").loop_mode = Animation.LOOP_LINEAR
+			_anim.play("Swim")
+		elif names.size() > 0:
+			_anim.play(names[0])
+
+	var skel := find_child("Skeleton3D", true, false) as Skeleton3D
+	_lure_light = OmniLight3D.new()
+	_lure_light.light_color = Color(0.42, 0.95, 1.0)
+	_lure_light.light_energy = 26.0
+	_lure_light.omni_range = 14.0
+	_lure_light.shadow_enabled = false
+	if skel != null and skel.find_bone("lure") >= 0:
+		var att := BoneAttachment3D.new()
+		att.bone_name = "lure"
+		skel.add_child(att)
+		att.add_child(_lure_light)
+	else:
+		_lure_light.position = Vector3(0.0, 0.34, -1.26)
+		_model.add_child(_lure_light)
 
 
 ## Mottled hide via object-space triplanar, so the 2.4 m fish does not need UVs.
@@ -135,12 +153,6 @@ func _physics_process(delta: float) -> void:
 		var b := Basis.looking_at(f, up)
 		global_basis = global_basis.slerp(b, 1.0 - exp(-8.0 * delta)).orthonormalized()
 
-	# Animate the imported nodes.
-	if _tail:
-		_tail.rotation.y = sin(_time * 5.0 + 0.7) * 0.55
-	if _jaw:
-		var open := -0.55 if dist < BITE_RANGE + 2.0 else 0.0
-		_jaw.rotation.x = lerpf(_jaw.rotation.x, open, 1.0 - exp(-6.0 * delta))
 	if _lure_light:
 		_lure_light.light_energy = 24.0 + sin(_time * 5.5) * 8.0
 
@@ -151,6 +163,9 @@ func _physics_process(delta: float) -> void:
 			player.bite(global_position, BITE_DAMAGE)
 		elif player.has_method("take_hit"):
 			player.take_hit(BITE_DAMAGE)
+		if _anim and _anim.has_animation("Bite") and _anim.current_animation != "Bite":
+			_anim.play("Bite", 0.06)
+			_anim.queue("Swim")
 		vel += (global_position - player.global_position).normalized() * 4.0
 
 
