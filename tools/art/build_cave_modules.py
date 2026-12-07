@@ -76,7 +76,42 @@ def room(name, profile, segs=56, seed=1, noise=0.11):
     bpy.context.collection.objects.link(ob)
     mat = K.mat_base(name + "_rock", (0.30, 0.36, 0.38), 0.95)
     me.materials.append(mat)
-    return ob
+
+    # Dress the chamber at build time: rubble on the floor, boulders on the
+    # walls and stalactites from the ceiling all sit on the real profile
+    # surface, so nothing floats in the middle of the room.
+    parts = [ob]
+    for j in range(1, len(profile) - 2):
+        y, r = profile[j]
+
+        for k in range(3):
+            a = -math.pi * 0.5 + rnd.uniform(-0.65, 0.65)
+            sc = rnd.uniform(0.5, 1.5)
+            parts.append(K.ico(
+                "rubble_%d_%d" % (j, k),
+                (math.cos(a) * r * 0.92, y + rnd.uniform(-0.6, 0.6),
+                 math.sin(a) * r * 0.92),
+                (sc * 1.3, sc * 0.85, sc), mat, subdiv=1,
+                rot=(rnd.uniform(0, TAU), rnd.uniform(0, TAU), 0)))
+
+        for k in range(2):
+            a = rnd.uniform(0.3, TAU - 0.3)
+            sc = rnd.uniform(0.55, 1.25)
+            parts.append(K.ico(
+                "wallrock_%d_%d" % (j, k),
+                (math.cos(a) * r * 0.93, y, math.sin(a) * r * 0.93),
+                (sc, sc * 0.7, sc * 1.15), mat, subdiv=1,
+                rot=(rnd.uniform(0, TAU), rnd.uniform(0, TAU), 0)))
+
+        ceil_a = math.pi * 0.5 + rnd.uniform(-0.45, 0.45)
+        h = rnd.uniform(1.2, 3.4)
+        base_r = rnd.uniform(0.16, 0.32)
+        parts.append(K.cone(
+            "drip_%d" % j,
+            (math.cos(ceil_a) * r * 0.97, y,
+             math.sin(ceil_a) * r * 0.97 - h * 0.5),
+            base_r, 0.02, h, mat, rot=(math.pi, 0, 0), verts=6))
+    return join(parts, name)
 
 
 def join(objs, name):
@@ -186,12 +221,14 @@ def main():
     os.makedirs(a.out, exist_ok=True)
 
     rooms = {
-        "room_shard": [(0, 8), (2.5, 10.5), (5, 13.5), (16, 14.2), (21, 12.0),
-                       (24, 8.0), (26.5, 3.0)],
-        "room_gate": [(0, 8), (2.5, 10.0), (5, 12.0), (16, 12.2), (19, 10.5),
-                      (21, 6.5), (22.5, 2.0)],
-        "room_entry": [(0, 8), (2.0, 9.5), (4, 11.0), (12, 11.2), (15, 9.0),
-                       (16.5, 5.0), (18, 1.5)],
+        # Chamber profiles: the neck is always 8 so the assembler can scale it
+        # to the corridor; the body is ~1.4x that, not a hangar.
+        "room_shard": [(0, 8), (2.0, 9.0), (4.0, 10.2), (11.0, 10.8),
+                       (15.0, 9.6), (17.5, 6.5), (19.5, 3.0)],
+        "room_gate": [(0, 8), (2.0, 8.8), (4.0, 9.8), (10.0, 10.0),
+                      (13.0, 9.0), (15.0, 6.0), (16.5, 2.0)],
+        "room_entry": [(0, 8), (2.0, 8.6), (4.0, 9.4), (9.0, 9.4),
+                       (11.0, 8.2), (12.5, 5.0), (14.0, 1.5)],
     }
     for i, (name, profile) in enumerate(rooms.items()):
         reset()

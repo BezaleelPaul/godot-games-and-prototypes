@@ -183,6 +183,8 @@ func _apply_sector_mood() -> void:
 		_env.fog_light_color = fog
 		_env.background_color = fog.darkened(0.72)
 		_env.ambient_light_color = Color(0.10, 0.24, 0.28).lerp(accent, mood * 0.8)
+		# Deep sectors are dark by design, but never so dark the room is unreadable.
+		_env.ambient_light_energy = 0.55 + mood * 0.85
 	if _rock_mat:
 		_rock_mat.set_shader_parameter("fog_col", fog)
 
@@ -272,6 +274,16 @@ func _build_sector_lights() -> void:
 		lamp.shadow_enabled = false
 		sector_root.add_child(lamp)
 
+	# One lamp at the gate node so the hall and its ring always read, even in
+	# the darkest sectors.
+	var hall := OmniLight3D.new()
+	hall.position = field.exit_pos + Vector3(0.0, 2.0, 0.0)
+	hall.omni_range = 30.0
+	hall.light_energy = 14.0
+	hall.light_color = Color(0.24, 0.46, 0.54)
+	hall.shadow_enabled = false
+	sector_root.add_child(hall)
+
 
 func _scatter_detail() -> void:
 	var mat := StandardMaterial3D.new()
@@ -351,7 +363,16 @@ func _scatter_detail() -> void:
 
 func _build_props() -> void:
 	_shard = Node3D.new()
-	_shard.position = field.shard_pos
+	var shard_node := field.nearest_node(field.shard_pos)
+	var shard_dir := Vector3.FORWARD
+	for i in range(field.segment_count()):
+		if field.seg_b[i] == shard_node:
+			shard_dir = (field.b[i] - field.a[i]).normalized()
+			break
+		if field.seg_a[i] == shard_node:
+			shard_dir = (field.a[i] - field.b[i]).normalized()
+			break
+	_shard.position = field.node_pos[shard_node] + shard_dir * 6.5
 	sector_root.add_child(_shard)
 
 	var crystal_mat := StandardMaterial3D.new()
@@ -361,21 +382,55 @@ func _build_props() -> void:
 	crystal_mat.emission_energy_multiplier = 0.9
 	crystal_mat.roughness = 0.34
 	crystal_mat.metallic = 0.25
-	for i in range(5):
+
+	# A real cluster: nine prisms of different heights and widths, tilted out
+	# from a common core, so it reads as a formation and not a flat decal.
+	var spec := [
+		[0.0, 0.0, 5.2, 0.55, 0.0, 0.0],
+		[-2.4, 0.55, 4.1, 0.44, 16.0, 0.0],
+		[2.3, -0.45, 3.7, 0.40, -18.0, 0.3],
+		[0.8, 2.6, 3.0, 0.34, 24.0, -0.2],
+		[-2.9, -1.5, 2.6, 0.30, -12.0, 0.2],
+		[3.2, 1.2, 2.1, 0.26, 12.0, -0.3],
+		[-0.4, -2.9, 2.3, 0.26, -8.0, 0.4],
+		[2.4, 3.1, 1.5, 0.19, 18.0, 0.1],
+		[-3.3, 2.2, 1.3, 0.17, -20.0, -0.4],
+	]
+	for i in range(spec.size()):
+		var q: Array = spec[i]
+		var h: float = q[2]
 		var prism := MeshInstance3D.new()
 		var mesh := PrismMesh.new()
-		mesh.size = Vector3(0.55, 2.4 - i * 0.25, 0.55)
+		mesh.size = Vector3(float(q[3]) * 3.2, h, float(q[3]) * 3.2)
 		prism.mesh = mesh
 		prism.material_override = crystal_mat
-		prism.position = Vector3(cos(i * 1.9) * 0.6, 0.0, sin(i * 1.9) * 0.6)
-		prism.rotation = Vector3(cos(i) * 0.25, i * 0.9, sin(i) * 0.25)
+		prism.position = Vector3(float(q[0]), float(q[1]) + h * 0.5 - 0.6,
+			float(q[4]) * 0.0)
+		prism.rotation = Vector3(deg_to_rad(float(q[4])), float(i) * 1.27,
+			deg_to_rad(float(q[5]) * 40.0))
 		_shard.add_child(prism)
+
+	var core := MeshInstance3D.new()
+	var core_mesh := SphereMesh.new()
+	core_mesh.radius = 0.42
+	core_mesh.height = 0.84
+	core_mesh.radial_segments = 16
+	core_mesh.rings = 8
+	core.mesh = core_mesh
+	var core_mat := StandardMaterial3D.new()
+	core_mat.albedo_color = Color(0.55, 0.95, 1.0)
+	core_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	core_mat.albedo_color = Color(0.75, 1.0, 1.0)
+	core.material_override = core_mat
+	core.position = Vector3(0, 0.4, 0)
+	_shard.add_child(core)
 
 	var shard_light := OmniLight3D.new()
 	shard_light.light_color = Color(0.35, 0.95, 1.0)
-	shard_light.light_energy = 26.0
-	shard_light.omni_range = 24.0
+	shard_light.light_energy = 30.0
+	shard_light.omni_range = 26.0
 	shard_light.shadow_enabled = false
+	shard_light.position = Vector3(0, 1.2, 0)
 	_shard.add_child(shard_light)
 
 	var shard_area := Area3D.new()
