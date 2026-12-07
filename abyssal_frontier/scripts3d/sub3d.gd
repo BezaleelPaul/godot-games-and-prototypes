@@ -38,6 +38,7 @@ var _fire_cd := 0.0
 var _time := 0.0
 var _lamp: SpotLight3D
 var _engine_glow: OmniLight3D
+var _engine: AudioStreamPlayer3D
 
 
 func _ready() -> void:
@@ -83,6 +84,19 @@ func _ready() -> void:
 	bow_fill.light_color = Color(0.55, 0.80, 0.90)
 	bow_fill.shadow_enabled = false
 	add_child(bow_fill)
+
+	var loop := load("res://assets/audio/engine_loop.wav") as AudioStreamWAV
+	if loop:
+		loop.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		loop.loop_begin = 0
+		loop.loop_end = loop.data.size() / 2
+		_engine = AudioStreamPlayer3D.new()
+		_engine.stream = loop
+		_engine.volume_db = -30.0
+		_engine.unit_size = 6.0
+		_engine.max_distance = 80.0
+		add_child(_engine)
+		_engine.play()
 
 	_engine_glow = OmniLight3D.new()
 	_engine_glow.position = Vector3(0.0, 0.0, 2.3)
@@ -136,6 +150,10 @@ func _physics_process(delta: float) -> void:
 	if lights_on:
 		battery = maxf(0.0, battery - 0.25 * delta)
 	_engine_glow.light_energy = 2.4 + (3.0 if boosting else 0.0) + sin(_time * 9.0) * 0.4
+	if _engine:
+		var spd_now := vel.length()
+		_engine.pitch_scale = 0.82 + spd_now * 0.022
+		_engine.volume_db = clampf(-34.0 + spd_now * 0.55, -34.0, -16.0)
 
 	if controls and Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
 		if Input.is_action_just_pressed("fire") and _fire_cd <= 0.0:
@@ -170,6 +188,7 @@ func take_hit(amount: float) -> void:
 		return
 	hull = maxf(0.0, hull - amount)
 	damage_flash = 0.55
+	AudioManager.play_sfx("hull_hit", -7.0, randf_range(0.9, 1.15))
 	if hull <= 0.0:
 		alive = false
 		vel = Vector3.ZERO

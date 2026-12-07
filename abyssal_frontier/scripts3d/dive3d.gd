@@ -59,6 +59,8 @@ var _resonance := 0.0
 var _surge := 0
 var _surge_next := 100.0
 var _recorded := false
+var _paused := false
+var _pause_layer: CanvasLayer
 var _surge_label: Label
 var _time := 0.0
 
@@ -87,6 +89,7 @@ func _ready() -> void:
 	_build_camera()
 	snow_setup()
 	_build_hud()
+	_build_pause()
 	GameState.meta["3d_runs"] = int(GameState.meta.get("3d_runs", 0)) + 1
 	GameState.save_meta()
 	_load_sector(0)
@@ -654,6 +657,7 @@ func _on_enemy_died(pos: Vector3) -> void:
 	if _kills_label:
 		_kills_label.text = "KILLS  %d" % _kills
 	_burst(pos)
+	AudioManager.play_sfx("explosion", -9.0)
 
 
 func _burst(pos: Vector3) -> void:
@@ -723,11 +727,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
 		yaw -= event.relative.x * 0.0024
 		pitch = clampf(pitch - event.relative.y * 0.0019, -0.95, 0.65)
-	elif event is InputEventMouseButton and event.pressed:
+	elif event is InputEventMouseButton and event.pressed and not _paused:
 		if Input.get_mouse_mode() != Input.MOUSE_MODE_CAPTURED:
 			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
-		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		_toggle_pause()
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_R:
 		get_tree().reload_current_scene()
 
@@ -796,6 +800,7 @@ func _on_fired(from: Vector3, dir: Vector3) -> void:
 	torpedo.global_position = from
 	var b := Basis.looking_at(dir, Vector3.UP)
 	torpedo.global_basis = b * Basis.from_euler(Vector3(PI * 0.5, 0.0, 0.0))
+	AudioManager.play_sfx("fire", -9.0, randf_range(0.95, 1.05))
 	_torpedoes.append({"node": torpedo, "vel": dir * 46.0, "life": 2.6})
 
 
@@ -811,6 +816,7 @@ func _on_shard_body(body: Node) -> void:
 	if _gate_mat:
 		_gate_mat.albedo_color = Color(0.04, 0.20, 0.16)
 		_gate_mat.emission = Color(0.35, 1.0, 0.75)
+	AudioManager.play_sfx("shard", -5.0)
 	_show_banner("SHARD RECOVERED  //  GATE OPEN")
 
 
@@ -820,6 +826,7 @@ func _check_gate() -> void:
 	if sub.global_position.distance_to(field.exit_pos) < 4.6:
 		_sector_clear = true
 		_add_resonance(200.0)
+		AudioManager.play_sfx("dive", -5.0)
 		if sector_index + 1 >= SECTOR_COUNT:
 			_objective.text = "TRENCH COMPLETE"
 			sub.controls = false
@@ -989,6 +996,61 @@ func _build_hud() -> void:
 	_hint.offset_right = 380
 	_hint.offset_top = -46
 	_hint.offset_bottom = -28
+
+
+func _build_pause() -> void:
+	_pause_layer = CanvasLayer.new()
+	_pause_layer.layer = 20
+	_pause_layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(_pause_layer)
+	var root := Control.new()
+	_pause_layer.add_child(root)
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_STOP
+	var shade := ColorRect.new()
+	shade.color = Color(0.0, 0.008, 0.014, 0.82)
+	root.add_child(shade)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center := CenterContainer.new()
+	root.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var panel := UI.panel(UI.CYAN)
+	panel.custom_minimum_size = Vector2(440, 0)
+	center.add_child(panel)
+	var v := UI.vbox(8)
+	panel.add_child(v)
+	v.add_child(UI.micro("DIVE PAUSED", UI.CYAN, 10))
+	v.add_child(UI.title("NEREID // STANDBY", 22, UI.WHITE))
+	v.add_child(UI.hsep(UI.HAIR))
+	v.add_child(UI.spacer(6))
+	var resume := UI.button("RESUME DIVE", UI.CYAN, 360, 42, 17)
+	resume.pressed.connect(_toggle_pause)
+	v.add_child(resume)
+	var restart := UI.button("RESTART RUN", UI.AMBER, 360, 42, 17)
+	restart.pressed.connect(func():
+		get_tree().paused = false
+		get_tree().reload_current_scene())
+	v.add_child(restart)
+	var menu := UI.button("MAIN MENU", UI.MUTED, 360, 42, 17)
+	menu.pressed.connect(func():
+		get_tree().paused = false
+		Fader.go_to("res://scenes/MainMenu.tscn"))
+	v.add_child(menu)
+	v.add_child(UI.spacer(6))
+	var hint := UI.micro("ESC TO RESUME", Color(0.45, 0.62, 0.66), 9)
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(hint)
+	_pause_layer.visible = false
+
+
+func _toggle_pause() -> void:
+	_paused = not _paused
+	get_tree().paused = _paused
+	_pause_layer.visible = _paused
+	if _paused:
+		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	else:
+		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 
 
 func snow_setup() -> void:

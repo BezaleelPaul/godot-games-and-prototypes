@@ -77,6 +77,13 @@ Run results persist to `GameState.meta` under `3d_runs`, `3d_kills`,
 `3d_sectors` and `3d_best_depth` (written with `save_meta`, never touching the
 2D run save).
 
+## Audio and pause
+
+- An engine loop follows hull speed (a `AudioStreamPlayer3D` on the sub), and
+  fire, hull hit, kill, shard and gate events use the existing `AudioManager`
+  SFX set.
+- Esc opens a pause panel (resume / restart / main menu) and pauses the tree.
+
 ## Combat
 
 - The trench is a network: a main descent, two branches (one holding the
