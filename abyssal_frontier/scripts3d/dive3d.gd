@@ -153,6 +153,8 @@ func _load_sector(index: int) -> void:
 	_scatter_detail()
 	_build_props()
 	_scatter_props()
+	CaveAssembler.decorate(sector_root, field, sector_index, _rock_mat,
+		int(cfg["kelp"]), int(cfg["coral"]))
 	_spawn_creatures()
 	_apply_sector_mood()
 	_update_sector_hud()
@@ -366,7 +368,7 @@ func _build_props() -> void:
 
 	var shard_light := OmniLight3D.new()
 	shard_light.light_color = Color(0.35, 0.95, 1.0)
-	shard_light.light_energy = 32.0
+	shard_light.light_energy = 20.0
 	shard_light.omni_range = 18.0
 	shard_light.shadow_enabled = false
 	_shard.add_child(shard_light)
@@ -403,7 +405,7 @@ func _build_props() -> void:
 
 	var gate_light := OmniLight3D.new()
 	gate_light.light_color = Color(1.0, 0.25, 0.2)
-	gate_light.light_energy = 30.0
+	gate_light.light_energy = 16.0
 	gate_light.omni_range = 20.0
 	gate_light.shadow_enabled = false
 	_gate.add_child(gate_light)
@@ -449,10 +451,6 @@ func _scatter_props() -> void:
 	var ember_mat := _mat(Color(0.35, 0.10, 0.06), 0.6, Color(1.0, 0.30, 0.10))
 	var jelly_mat := _mat(Color(0.35, 0.55, 0.85, 0.55), 0.35, Color(0.25, 0.45, 1.0))
 
-	for i in range(int(cfg["kelp"])):
-		_kelp(_spot(rng), rng, kelp_mat)
-	for i in range(int(cfg["coral"])):
-		_coral(_spot(rng), rng, coral_mat)
 	for i in range(int(cfg["vent"])):
 		_vent(_spot(rng), rng, vent_mat)
 	for i in range(int(cfg["crystal"])):

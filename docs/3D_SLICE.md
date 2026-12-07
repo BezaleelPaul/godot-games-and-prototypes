@@ -22,6 +22,7 @@ Shift boost, F lights, Esc release mouse, R restart.
 | Rock shell | `scripts3d/trench_view.gd` | Wider-than-tall irregular passages with non-planar rings, outward-only displacement, stitched rims and capped dead ends |
 | Sub | `scripts3d/sub3d.gd` | Camera-relative thrust, hull clamping, headlamp, torpedoes |
 | Slice | `scripts3d/dive3d.gd` | Environment, lighting, chase camera, nine-sector run, HUD |
+| Cave kit | `assets/models/cave/` | Authored rooms and props, placed by `scripts3d/cave_assembler.gd` |
 | Textures | `assets/textures3d/rock_albedo.png` + `rock_rough.png` + `sediment_albedo.png` | Tileable maps, triplanar-projected onto the shell; `tools/art/build_rock_textures.py` |
 | NEREID model | `assets/models/nereid.glb` | Exported by `tools/art/build_nereid.py` (~8.2k tris) |
 | Angler model | `assets/models/angler3d.glb` | Jaw/tail/lure nodes for procedural animation; `tools/art/build_angler3d.py` |
@@ -47,6 +48,29 @@ count, radius range, branch count, descent pitch and loop flag
 (`TrenchField3D.SECTOR_SHAPE`), plus the sector accent driving fog and ambient
 tint. The HUD shows the sector code, name and real depth (`depth_start` from the
 table). Touching a gate loads the next sector; the ninth gate ends the run.
+
+## Cave kit
+
+Corridors stay procedural: prefab tubes cannot join at arbitrary angles without
+pre-cut openings. The authored kit adds what the generator cannot — rooms and
+detailed props:
+
+| Module | Use |
+| --- | --- |
+| `room_shard` | shard chamber, one neck opening, wide domed hall |
+| `room_gate` | gate hall |
+| `room_entry` | built but not placed (it sits behind the spawn camera) |
+| `prop_kelp`, `prop_coral`, `prop_stalactites`, `prop_boulders` | scattered along corridors |
+
+`CaveAssembler` scales a room's neck to the node radius, points it out along the
+corridor, and swaps its material for the trench rock shader. Collision stays
+analytic, so a room can never trap the hull.
+
+Rebuild the kit:
+
+```sh
+blender -b --factory-startup --python tools/art/build_cave_modules.py
+```
 
 ## Biome props and hazards
 
