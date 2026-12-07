@@ -6,17 +6,20 @@ extends Node3D
 
 signal died(pos: Vector3)
 
-const BITE_RANGE := 3.6
-const BITE_DAMAGE := 9.0
-const BITE_DELAY := 1.5
+## A trench angler is roughly 2 m nose to tail: smaller than the 3.5 m NEREID,
+## close enough to be dangerous, big enough to read.
+const MODEL_SCALE := 0.40
+const BITE_RANGE := 2.2
+const BITE_DAMAGE := 6.0
+const BITE_DELAY := 1.4
 
 var field: TrenchField3D
 var player: Node3D
 var home := Vector3.ZERO
 var health := 2
-var speed := 5.0
-var chase_speed := 8.5
-var aggro_range := 30.0
+var speed := 4.2
+var chase_speed := 7.2
+var aggro_range := 26.0
 
 var vel := Vector3.ZERO
 var dead := false
@@ -41,6 +44,7 @@ func _ready() -> void:
 		var packed: PackedScene = load(path)
 		if packed:
 			_model = packed.instantiate()
+			_model.scale = Vector3.ONE * MODEL_SCALE
 			add_child(_model)
 			_base_scale = _model.scale
 	_jaw = find_child("Jaw", true, false)
@@ -107,14 +111,18 @@ func _physics_process(delta: float) -> void:
 	if _tail:
 		_tail.rotation.y = sin(_time * 5.0 + 0.7) * 0.55
 	if _jaw:
-		var open := 0.55 if dist < BITE_RANGE + 3.0 else 0.0
+		var open := 0.55 if dist < BITE_RANGE + 2.0 else 0.0
 		_jaw.rotation.x = lerpf(_jaw.rotation.x, open, 1.0 - exp(-6.0 * delta))
 	if _lure_light:
 		_lure_light.light_energy = 24.0 + sin(_time * 5.5) * 8.0
 
-	if dist < BITE_RANGE and _bite_cd <= 0.0 and player.has_method("take_hit"):
+	if dist < BITE_RANGE and _bite_cd <= 0.0:
 		_bite_cd = BITE_DELAY
-		player.take_hit(BITE_DAMAGE)
+		# The bite lands on the component facing the fish, not on a single pool.
+		if player.has_method("bite"):
+			player.bite(global_position, BITE_DAMAGE)
+		elif player.has_method("take_hit"):
+			player.take_hit(BITE_DAMAGE)
 		vel += (global_position - player.global_position).normalized() * 4.0
 
 
@@ -126,7 +134,7 @@ func _pick_wander() -> Vector3:
 
 func _clamp_to_trench() -> void:
 	var q := field.query(global_position)
-	var radius := 1.7
+	var radius := 0.90
 	if q.clearance < radius:
 		global_position -= q.normal * (radius - q.clearance)
 		var vn := vel.dot(q.normal)

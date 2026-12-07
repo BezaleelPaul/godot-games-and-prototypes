@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Canonical headless verification for the Godot projects in this repo.
 #
-#   ./tools/verify.sh                 import + GameTests + FlowTest + MapTests
+#   ./tools/verify.sh                 import + GameTests + FlowTest + MapTests + SysTests
 #   ./tools/verify.sh --json          machine-readable summary
 #   ./tools/verify.sh --no-import     skip the asset import step
 #   ./tools/verify.sh --suite FlowTest --suite GameTests
@@ -30,7 +30,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-[ ${#SUITES[@]} -eq 0 ] && SUITES=(GameTests FlowTest MapTests)
+[ ${#SUITES[@]} -eq 0 ] && SUITES=(GameTests FlowTest MapTests SysTests)
 
 GODOT="${GODOT_BIN:-}"
 if [ -z "$GODOT" ]; then

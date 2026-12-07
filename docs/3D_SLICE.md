@@ -156,6 +156,26 @@ Run results persist to `GameState.meta` under `3d_runs`, `3d_kills`,
   SFX set.
 - Esc opens a pause panel (resume / restart / main menu) and pauses the tree.
 
+## Damage model
+
+The hull is the death meter, but a bite lands on the component facing the
+attacker (`Sub3D.part_for_hit`, from the attacker's position in hull space):
+
+| Hit comes from | Component | Effect |
+| --- | --- | --- |
+| ahead of the bow | viewport | lamp scatters, oxygen leaks faster, cracks overlay |
+| behind, left/right | thruster port / stbd | thrust drops on that side (both dead = 0.6x) |
+| the flank | tank port / stbd | ballast imbalance pulls the boat sideways |
+| the belly, right | manipulator | arm offline |
+| anywhere else | hull | integrity only |
+
+A damaged reactor drains power faster and locks boost. Gates repair 30 % of
+every subsystem, so a bad sector is survivable but you feel it. The HUD lists
+the three worst components in amber, red under 50 %.
+
+Scale is enforced by tests: NEREID 3.62 m, angler 2.18 m (`SysTests`), with the
+fish required to stay under 78 % of the boat's length.
+
 ## Combat
 
 - The trench is a network: a main descent, two branches (one holding the
@@ -166,7 +186,7 @@ Run results persist to `GameState.meta` under `3d_runs`, `3d_kills`,
   ending in black.
 - Four anglers patrol the trench, each anchored to a stretch of tunnel.
 - They wander with a lure glow, chase the sub when it is within 30m and lit,
-  and bite inside 3.6m for 9 hull.
+  and bite inside 2.2 m for 6 hull plus component damage.
 - Two torpedo hits kill one; the kill count and contact count are on the HUD.
 - Damage flashes the screen red; zero hull shows HULL BREACH and R restarts.
 

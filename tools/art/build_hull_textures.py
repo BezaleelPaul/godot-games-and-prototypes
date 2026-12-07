@@ -16,6 +16,7 @@ Outputs (assets/textures3d)
     hull_ao.png       512
 """
 import argparse
+import math
 import os
 
 import numpy as np
@@ -62,6 +63,39 @@ def normal_from_height(height, strength):
     n = np.stack([-dx * strength, dy * strength, np.ones_like(height)], axis=-1)
     n /= np.linalg.norm(n, axis=-1, keepdims=True)
     return n * 0.5 + 0.5
+
+
+def crack_overlay(path, size=1024, seed=5):
+    """Shattered-viewport overlay: radial cracks from an impact point."""
+    import random
+    from PIL import ImageDraw
+
+    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    rng = random.Random(seed)
+    cx, cy = size * 0.52, size * 0.44
+    tau = 6.283185
+
+    def crack(x, y, ang, length, width, depth):
+        for step in range(length):
+            nx = x + math.cos(ang) * 9.0
+            ny = y + math.sin(ang) * 9.0
+            d.line([x, y, nx, ny], fill=(215, 236, 250, 172), width=width)
+            x, y = nx, ny
+            ang += rng.uniform(-0.22, 0.22)
+            if depth > 0 and rng.random() < 0.14:
+                crack(x, y, ang + rng.choice((-1, 1)) * rng.uniform(0.5, 1.1),
+                      int(length * 0.5), max(1, width - 1), depth - 1)
+
+    d.ellipse([cx - 26, cy - 26, cx + 26, cy + 26],
+              outline=(225, 240, 252, 150), width=3)
+    for i in range(10):
+        crack(cx, cy, tau * i / 16.0 + rng.uniform(-0.12, 0.12),
+              rng.randint(14, 26), 2, 2)
+    for r in (58, 96):
+        d.arc([cx - r, cy - r, cx + r, cy + r], rng.randint(0, 90),
+              rng.randint(180, 340), fill=(210, 228, 246, 45), width=1)
+    img.save(path)
 
 
 def build(out_dir, size=1024):
@@ -135,7 +169,9 @@ def build(out_dir, size=1024):
     to_gray(np.clip(ao, 0.0, 1.0), detail).save(
         os.path.join(out_dir, "hull_ao.png"))
 
-    print("wrote hull_albedo, hull_normal, hull_rough, hull_metal, hull_ao")
+    crack_overlay(os.path.join(out_dir, "crack_overlay.png"), 1024)
+    print("wrote hull_albedo, hull_normal, hull_rough, hull_metal, hull_ao,",
+          "crack_overlay")
 
 
 def main():

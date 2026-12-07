@@ -6,6 +6,7 @@ extends CharacterBody3D
 ## hull can slide along rock and can never lock itself into a wall.
 
 signal fired(from: Vector3, dir: Vector3)
+signal part_damaged(part: String, at: Vector3)
 
 const HULL_SHADER := preload("res://shaders/hull_triplanar.gdshader")
 const HULL_ALBEDO := preload("res://assets/textures3d/hull_albedo.png")
@@ -38,6 +39,18 @@ var lights_on := true
 var controls := true
 var damage_flash := 0.0
 var depth_base := 0.0
+## Subsystem integrity, 0..1. `hull` stays the death meter; these are the
+## components a bite can actually take out.
+var parts := {
+	"viewport": 1.0,
+	"lights": 1.0,
+	"thruster_port": 1.0,
+	"thruster_stbd": 1.0,
+	"tank_port": 1.0,
+	"tank_stbd": 1.0,
+	"reactor": 1.0,
+	"arm": 1.0,
+}
 var current := Vector3.ZERO
 
 var _start_y := 0.0
@@ -132,13 +145,16 @@ func _physics_process(delta: float) -> void:
 		desired = desired.normalized()
 
 	boosting = (Input.is_action_pressed("boost") and battery > 2.0
-		and desired.length() > 0.1 and controls)
+		and desired.length() > 0.1 and controls and can_boost(parts))
 	if boosting:
 		battery = maxf(0.0, battery - 17.0 * delta)
-	var target_speed := BOOST_SPEED if boosting else BASE_SPEED
+	var target_speed := (BOOST_SPEED if boosting else BASE_SPEED) * speed_factor(parts)
 	vel = vel.move_toward(desired * target_speed, ACCEL * delta)
 	if current.length() > 0.01:
 		vel += current * delta
+	var drift := drift_factor(parts)
+	if absf(drift) > 0.02:
+		vel += global_basis.x * drift * 1.6 * delta
 
 	global_position += vel * delta
 	_clamp_to_trench()
@@ -154,9 +170,11 @@ func _physics_process(delta: float) -> void:
 	global_basis = global_basis.slerp(target_basis, 1.0 - exp(-7.0 * delta)).orthonormalized()
 
 	depth = depth_base + (_start_y - global_position.y)
-	o2 = maxf(0.0, o2 - 0.45 * delta)
+	o2 = maxf(0.0, o2 - o2_drain(parts) * delta)
 	if lights_on:
-		battery = maxf(0.0, battery - 0.25 * delta)
+		battery = maxf(0.0, battery - power_drain(parts) * delta)
+	if _lamp:
+		_lamp.light_energy = 62.0 * light_factor(parts)
 	_engine_glow.light_energy = 0.40 + (1.4 if boosting else 0.0) + sin(_time * 9.0) * 0.12
 	if _engine:
 		var spd_now := vel.length()
@@ -206,17 +224,119 @@ func _apply_hull_material(root: Node) -> void:
 				mi.set_surface_override_material(s, mat)
 
 
+# ---------------------------------------------------------------- damage
+
+## Which component a bite lands on, from the attacker's position in hull space.
+## Local -Z is the bow, +Z the stern, X starboard, Y up.
+static func part_for_hit(local: Vector3) -> String:
+	if local.z < -0.95:
+		return "viewport"
+	if local.z > 1.05:
+		return "thruster_port" if local.x < 0.0 else "thruster_stbd"
+	if absf(local.x) > 0.46:
+		return "tank_port" if local.x < 0.0 else "tank_stbd"
+	if local.y < -0.34:
+		return "arm" if local.x > 0.10 else "hull"
+	return "hull"
+
+
+func part_offset(part: String) -> Vector3:
+	match part:
+		"viewport":
+			return Vector3(0.0, 0.05, -1.35)
+		"thruster_port":
+			return Vector3(-0.62, -0.10, 1.45)
+		"thruster_stbd":
+			return Vector3(0.62, -0.10, 1.45)
+		"tank_port":
+			return Vector3(-0.58, -0.12, 0.25)
+		"tank_stbd":
+			return Vector3(0.58, -0.12, 0.25)
+		"reactor":
+			return Vector3(0.0, 0.16, 0.70)
+		"lights":
+			return Vector3(0.0, 0.28, -0.85)
+		"arm":
+			return Vector3(0.20, -0.42, -0.85)
+	return Vector3.ZERO
+
+
+## A bite lands where the attacker actually is, so a fish coming from behind
+## takes out a thruster, not the whole boat's hit points.
+func bite(from_world: Vector3, amount: float) -> void:
+	var local := global_transform.affine_inverse() * from_world
+	take_hit(amount, part_for_hit(local))
+
+
+func damage_part(part: String, amount: float) -> void:
+	if not parts.has(part):
+		return
+	var before: float = parts[part]
+	parts[part] = clampf(before - amount, 0.0, 1.0)
+	if parts[part] < before - 0.0001:
+		part_damaged.emit(part, global_transform * part_offset(part))
+
+
+## Thrust scales with the two drive nacelles: losing both leaves about half.
+static func speed_factor(p: Dictionary) -> float:
+	var l := float(p.get("thruster_port", 1.0))
+	var r := float(p.get("thruster_stbd", 1.0))
+	return clampf(0.60 + 0.20 * l + 0.20 * r, 0.5, 1.0)
+
+
+## A breached tank makes the boat pull to the opposite side.
+static func drift_factor(p: Dictionary) -> float:
+	return float(p.get("tank_stbd", 1.0)) - float(p.get("tank_port", 1.0))
+
+
+## Cracks in the viewport scatter the lamp beam.
+static func light_factor(p: Dictionary) -> float:
+	var lamp := float(p.get("lights", 1.0))
+	var glass := float(p.get("viewport", 1.0))
+	return clampf(minf(lamp, 0.42 + 0.58 * glass), 0.0, 1.0)
+
+
+static func o2_drain(p: Dictionary) -> float:
+	return 0.45 + 1.8 * (1.0 - float(p.get("viewport", 1.0)))
+
+
+static func power_drain(p: Dictionary) -> float:
+	return 0.25 + 1.9 * (1.0 - float(p.get("reactor", 1.0)))
+
+
+static func can_boost(p: Dictionary) -> bool:
+	return float(p.get("reactor", 1.0)) > 0.30
+
+
+## Worst-hit components, for the HUD.
+func damaged_parts(count := 3) -> Array:
+	var list: Array = []
+	for k in parts.keys():
+		var v: float = parts[k]
+		if v < 0.995:
+			list.append({"part": String(k), "value": v})
+	list.sort_custom(func(a, b): return a["value"] < b["value"])
+	return list.slice(0, count)
+
+
+func repair(amount: float) -> void:
+	for k in parts.keys():
+		parts[k] = minf(1.0, float(parts[k]) + amount)
+	hull = minf(max_hull, hull + max_hull * amount * 0.35)
+
+
 func toggle_lights() -> void:
 	lights_on = not lights_on
 	if _lamp:
 		_lamp.visible = lights_on
 
 
-func take_hit(amount: float) -> void:
+func take_hit(amount: float, part := "hull") -> void:
 	if not alive:
 		return
 	hull = maxf(0.0, hull - amount)
 	damage_flash = 0.55
+	damage_part(part, amount * 0.038)
 	AudioManager.play_sfx("hull_hit", -7.0, randf_range(0.9, 1.15))
 	if hull <= 0.0:
 		alive = false

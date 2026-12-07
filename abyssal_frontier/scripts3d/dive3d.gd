@@ -26,6 +26,7 @@ const TEX_ROCK_ROUGH := preload("res://assets/textures3d/rock_rough.png")
 const TEX_SEDIMENT := preload("res://assets/textures3d/sediment_albedo.png")
 const SHADER_ROCK := preload("res://shaders/rock_triplanar.gdshader")
 const SHADER_POST := preload("res://shaders/post_grade.gdshader")
+const TEX_CRACK := preload("res://assets/textures3d/crack_overlay.png")
 
 const SECTOR_COUNT := 9
 const SECTOR_MOOD := [0.10, 0.18, 0.30, 0.12, 0.40, 0.14, 0.08, 0.26, 0.45]
@@ -55,6 +56,8 @@ var pitch := -0.05
 var _env: Environment
 var _rock_mat: ShaderMaterial
 var _post_mat: ShaderMaterial
+var _systems: Label
+var _crack: TextureRect
 var _enemies: Array[Creature3D] = []
 var _kills := 0
 var _dead := false
@@ -95,6 +98,7 @@ var _gate_mat: StandardMaterial3D
 func _ready() -> void:
 	_build_environment()
 	_build_post()
+	_build_damage_overlay()
 	_build_sub()
 	_build_camera()
 	snow_setup()
@@ -215,6 +219,20 @@ func _build_post() -> void:
 	_post_mat = ShaderMaterial.new()
 	_post_mat.shader = SHADER_POST
 	rect.material = _post_mat
+
+
+func _build_damage_overlay() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 6
+	add_child(layer)
+	_crack = TextureRect.new()
+	_crack.texture = TEX_CRACK
+	_crack.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_crack.stretch_mode = TextureRect.STRETCH_SCALE
+	_crack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_crack.modulate = Color(1, 1, 1, 0.0)
+	layer.add_child(_crack)
+	_crack.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 
 func _build_shell() -> void:
@@ -692,6 +710,32 @@ func _spawn_creatures() -> void:
 		_enemies.append(c)
 
 
+func _part_name(id: String) -> String:
+	match id:
+		"viewport":
+			return "VIEWPORT"
+		"lights":
+			return "FLOODLIGHTS"
+		"thruster_port":
+			return "THRUSTER P"
+		"thruster_stbd":
+			return "THRUSTER S"
+		"tank_port":
+			return "TANK P"
+		"tank_stbd":
+			return "TANK S"
+		"reactor":
+			return "REACTOR"
+		"arm":
+			return "MANIPULATOR"
+	return id.to_upper()
+
+
+func _on_part_damaged(part: String, at: Vector3) -> void:
+	_burst(at)
+	AudioManager.play_sfx("hull_scrape", -10.0, randf_range(0.85, 1.05))
+
+
 func _on_enemy_died(pos: Vector3) -> void:
 	_kills += 1
 	_add_resonance(35.0)
@@ -737,6 +781,7 @@ func _build_sub() -> void:
 	sub.position = Vector3.ZERO
 	add_child(sub)
 	sub.fired.connect(_on_fired)
+	sub.part_damaged.connect(_on_part_damaged)
 
 
 func _build_camera() -> void:
@@ -867,6 +912,8 @@ func _check_gate() -> void:
 	if sub.global_position.distance_to(field.exit_pos) < 4.6:
 		_sector_clear = true
 		_add_resonance(200.0)
+		# Dock repair: a gate patches the boat before the next sector.
+		sub.repair(0.30)
 		AudioManager.play_sfx("dive", -5.0)
 		if sector_index + 1 >= SECTOR_COUNT:
 			_objective.text = "TRENCH COMPLETE"
@@ -926,6 +973,24 @@ func _update_hud() -> void:
 	_bar_power.set_values(sub.battery, sub.max_battery)
 	_depth_label.text = "%d M" % int(maxf(0.0, sub.depth))
 
+	var hurt: Array = sub.damaged_parts(3)
+	if _systems:
+		if hurt.is_empty():
+			_systems.text = "SYSTEMS  //  NOMINAL"
+			_systems.add_theme_color_override("font_color", Color(0.55, 0.82, 0.84))
+		else:
+			var bits: Array[String] = []
+			for entry in hurt:
+				bits.append("%s %d%%" % [_part_name(String(entry["part"])),
+					int(round(float(entry["value"]) * 100.0))])
+			_systems.text = "DMG  //  " + "  ·  ".join(bits)
+			var worst := float(hurt[0]["value"])
+			_systems.add_theme_color_override("font_color",
+				UI.RED if worst < 0.5 else UI.AMBER)
+	if _crack:
+		var glass := float(sub.parts.get("viewport", 1.0))
+		_crack.modulate.a = clampf((1.0 - glass) * 0.62, 0.0, 0.62)
+
 
 func _update_sector_hud() -> void:
 	var info := _sector_info()
@@ -982,6 +1047,8 @@ func _build_hud() -> void:
 	_bar_power.title = "REACTOR POWER"
 	_bar_power.bar_color = UI.AMBER
 	sys.add_child(_bar_power)
+	_systems = UI.micro("SYSTEMS  //  NOMINAL", Color(0.55, 0.82, 0.84), 9)
+	sys.add_child(_systems)
 	_surge_label = UI.micro("SURGE 00  //  0%", Color(0.62, 0.56, 0.86), 9)
 	sys.add_child(_surge_label)
 
