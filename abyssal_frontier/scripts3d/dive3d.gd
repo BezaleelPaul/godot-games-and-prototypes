@@ -20,6 +20,19 @@ class Crosshair extends Control:
 ## trench at the next depth. The 2D game on `main` is untouched.
 
 const SECTOR_COUNT := 9
+const SECTOR_MOOD := [0.10, 0.18, 0.30, 0.12, 0.40, 0.14, 0.08, 0.26, 0.45]
+
+const SECTOR_PROPS := [
+	{"kelp": 3, "coral": 1, "vent": 0, "crystal": 0, "salt": 0, "ember": 0, "jelly": 0, "current": 0.0},
+	{"kelp": 7, "coral": 1, "vent": 0, "crystal": 0, "salt": 0, "ember": 0, "jelly": 1, "current": 0.4},
+	{"kelp": 2, "coral": 6, "vent": 0, "crystal": 0, "salt": 0, "ember": 0, "jelly": 3, "current": 0.3},
+	{"kelp": 0, "coral": 0, "vent": 0, "crystal": 0, "salt": 0, "ember": 0, "jelly": 0, "current": 0.0},
+	{"kelp": 0, "coral": 0, "vent": 5, "crystal": 0, "salt": 0, "ember": 2, "jelly": 0, "current": 0.5},
+	{"kelp": 1, "coral": 0, "vent": 0, "crystal": 0, "salt": 6, "ember": 0, "jelly": 0, "current": 2.2},
+	{"kelp": 0, "coral": 0, "vent": 0, "crystal": 0, "salt": 0, "ember": 0, "jelly": 0, "current": 0.0},
+	{"kelp": 0, "coral": 0, "vent": 0, "crystal": 7, "salt": 0, "ember": 0, "jelly": 1, "current": 0.2},
+	{"kelp": 0, "coral": 0, "vent": 3, "crystal": 0, "salt": 0, "ember": 6, "jelly": 0, "current": 0.6},
+]
 const RUN_SEED := 90210
 
 var field: TrenchField3D
@@ -39,6 +52,14 @@ var _dead := false
 var _shard_taken := false
 var _sector_clear := false
 var _torpedoes: Array[Dictionary] = []
+var _hazards: Array[Dictionary] = []
+var _jellies: Array[Dictionary] = []
+var _hazard_cd := 0.0
+var _resonance := 0.0
+var _surge := 0
+var _surge_next := 100.0
+var _recorded := false
+var _surge_label: Label
 var _time := 0.0
 
 var _hud_root: Control
@@ -66,6 +87,8 @@ func _ready() -> void:
 	_build_camera()
 	snow_setup()
 	_build_hud()
+	GameState.meta["3d_runs"] = int(GameState.meta.get("3d_runs", 0)) + 1
+	GameState.save_meta()
 	_load_sector(0)
 	if DisplayServer.get_name() != "headless":
 		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
@@ -92,6 +115,8 @@ func _load_sector(index: int) -> void:
 	_sector_clear = false
 	_dead = false
 	_enemies.clear()
+	_hazards.clear()
+	_jellies.clear()
 	for t in _torpedoes:
 		if is_instance_valid(t["node"]):
 			t["node"].free()
@@ -116,11 +141,15 @@ func _load_sector(index: int) -> void:
 	sub.o2 = sub.max_o2
 	sub.battery = sub.max_battery
 	sub.snap_depth()
+	var cfg: Dictionary = SECTOR_PROPS[sector_index]
+	var flow := (field.route[1] - field.route[0]).normalized().cross(Vector3.UP).normalized()
+	sub.current = flow * float(cfg["current"])
 
 	_build_shell()
 	_build_sector_lights()
 	_scatter_detail()
 	_build_props()
+	_scatter_props()
 	_spawn_creatures()
 	_apply_sector_mood()
 	_update_sector_hud()
@@ -139,10 +168,12 @@ func _sector_info() -> Dictionary:
 func _apply_sector_mood() -> void:
 	var accent: Color = _sector_info().get("accent", UI.CYAN)
 	var deep := Color(0.016, 0.052, 0.066)
-	var fog := deep.lerp(accent, 0.16)
+	var mood: float = SECTOR_MOOD[clampi(sector_index, 0, SECTOR_MOOD.size() - 1)]
+	var fog := deep.lerp(accent, mood)
 	if _env:
 		_env.fog_light_color = fog
-		_env.ambient_light_color = Color(0.10, 0.24, 0.28).lerp(accent, 0.18)
+		_env.background_color = fog.darkened(0.72)
+		_env.ambient_light_color = Color(0.10, 0.24, 0.28).lerp(accent, mood * 0.8)
 	if _rock_mat:
 		_rock_mat.set_shader_parameter("fog_col", fog)
 
@@ -375,6 +406,239 @@ func _build_props() -> void:
 	_gate.add_child(gate_light)
 
 
+func _mat(albedo: Color, rough: float, emission := Color(0, 0, 0)) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = albedo
+	m.roughness = rough
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	if emission != Color(0, 0, 0):
+		m.emission_enabled = true
+		m.emission = emission
+		m.emission_energy_multiplier = 1.7
+	return m
+
+
+func _spot(rng: RandomNumberGenerator) -> Dictionary:
+	var i := rng.randi_range(0, field.segment_count() - 1)
+	var t := rng.randf_range(0.15, 0.85)
+	var c: Vector3 = field.a[i].lerp(field.b[i], t)
+	var dir := (field.b[i] - field.a[i]).normalized()
+	var right := dir.cross(Vector3.UP)
+	if right.length() < 0.01:
+		right = dir.cross(Vector3.RIGHT)
+	right = right.normalized()
+	var up := right.cross(dir).normalized()
+	var r := lerpf(field.ra[i], field.rb[i], t)
+	var ang := rng.randf_range(0.0, TAU)
+	var p := c + (right * cos(ang) * 1.2 + up * sin(ang) * 1.0) * r * 0.92
+	return {"p": p, "right": right, "up": up, "r": r, "dir": dir}
+
+
+func _scatter_props() -> void:
+	var cfg: Dictionary = SECTOR_PROPS[sector_index]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1200 + sector_index * 31
+	var kelp_mat := _mat(Color(0.07, 0.26, 0.15), 0.72, Color(0.02, 0.10, 0.05))
+	var coral_mat := _mat(Color(0.50, 0.24, 0.36), 0.62, Color(0.18, 0.05, 0.10))
+	var vent_mat := _mat(Color(0.11, 0.10, 0.095), 0.92)
+	var salt_mat := _mat(Color(0.50, 0.48, 0.43), 0.9)
+	var crystal_mat := _mat(Color(0.15, 0.55, 0.60), 0.25, Color(0.30, 0.92, 1.0))
+	var ember_mat := _mat(Color(0.35, 0.10, 0.06), 0.6, Color(1.0, 0.30, 0.10))
+	var jelly_mat := _mat(Color(0.35, 0.55, 0.85, 0.55), 0.35, Color(0.25, 0.45, 1.0))
+
+	for i in range(int(cfg["kelp"])):
+		_kelp(_spot(rng), rng, kelp_mat)
+	for i in range(int(cfg["coral"])):
+		_coral(_spot(rng), rng, coral_mat)
+	for i in range(int(cfg["vent"])):
+		_vent(_spot(rng), rng, vent_mat)
+	for i in range(int(cfg["crystal"])):
+		_crystal(_spot(rng), rng, crystal_mat)
+	for i in range(int(cfg["salt"])):
+		_salt(_spot(rng), rng, salt_mat)
+	for i in range(int(cfg["ember"])):
+		_ember(_spot(rng), rng, ember_mat)
+	for i in range(int(cfg["jelly"])):
+		_jelly(_spot(rng), rng, jelly_mat)
+
+
+func _kelp(spot: Dictionary, rng: RandomNumberGenerator, mat: Material) -> void:
+	var base: Vector3 = spot["p"]
+	for i in range(rng.randi_range(3, 5)):
+		var h := rng.randf_range(3.0, 7.5)
+		var quad := QuadMesh.new()
+		quad.size = Vector2(rng.randf_range(0.25, 0.55), h)
+		var mi := MeshInstance3D.new()
+		mi.mesh = quad
+		mi.material_override = mat
+		mi.position = base + Vector3(rng.randf_range(-1.0, 1.0), h * 0.5 - 0.4,
+			rng.randf_range(-1.0, 1.0))
+		mi.rotation = Vector3(rng.randf_range(-0.12, 0.12),
+			rng.randf_range(0, TAU), rng.randf_range(-0.12, 0.12))
+		sector_root.add_child(mi)
+
+
+func _coral(spot: Dictionary, rng: RandomNumberGenerator, mat: Material) -> void:
+	var base: Vector3 = spot["p"]
+	var trunk := CylinderMesh.new()
+	trunk.top_radius = 0.05
+	trunk.bottom_radius = 0.17
+	trunk.height = 1.0
+	trunk.radial_segments = 6
+	for i in range(rng.randi_range(4, 7)):
+		var h := rng.randf_range(0.8, 2.2)
+		var mi := MeshInstance3D.new()
+		mi.mesh = trunk
+		mi.material_override = mat
+		mi.scale = Vector3(1.0, h, 1.0)
+		mi.position = base + Vector3(rng.randf_range(-0.5, 0.5), h * 0.5 - 0.3,
+			rng.randf_range(-0.5, 0.5))
+		mi.rotation = Vector3(rng.randf_range(-0.45, 0.45), rng.randf_range(0, TAU),
+			rng.randf_range(-0.45, 0.45))
+		sector_root.add_child(mi)
+
+
+func _vent(spot: Dictionary, rng: RandomNumberGenerator, mat: Material) -> void:
+	var base: Vector3 = spot["p"]
+	var h := rng.randf_range(3.0, 6.0)
+	var chimney := CylinderMesh.new()
+	chimney.top_radius = 0.35
+	chimney.bottom_radius = 1.15
+	chimney.height = h
+	chimney.radial_segments = 10
+	var mi := MeshInstance3D.new()
+	mi.mesh = chimney
+	mi.material_override = mat
+	mi.position = base + Vector3(0, h * 0.5 - 0.5, 0)
+	sector_root.add_child(mi)
+
+	var mouth := MeshInstance3D.new()
+	var disc := CylinderMesh.new()
+	disc.top_radius = 0.30
+	disc.bottom_radius = 0.30
+	disc.height = 0.10
+	mouth.mesh = disc
+	var glow := _mat(Color(0.9, 0.35, 0.12), 0.3, Color(1.0, 0.38, 0.10))
+	mouth.material_override = glow
+	mouth.position = base + Vector3(0, h - 0.48, 0)
+	sector_root.add_child(mouth)
+
+	var light := OmniLight3D.new()
+	light.light_color = Color(1.0, 0.40, 0.16)
+	light.light_energy = 26.0
+	light.omni_range = 14.0
+	light.shadow_enabled = false
+	light.position = mouth.position
+	sector_root.add_child(light)
+	_hazards.append({"node": mi, "radius": 5.0, "dps": 8.0, "kind": "vent"})
+
+
+func _crystal(spot: Dictionary, rng: RandomNumberGenerator, mat: Material) -> void:
+	var base: Vector3 = spot["p"]
+	for i in range(rng.randi_range(4, 7)):
+		var prism := MeshInstance3D.new()
+		var mesh := PrismMesh.new()
+		mesh.size = Vector3(rng.randf_range(0.25, 0.5), rng.randf_range(1.0, 3.0),
+			rng.randf_range(0.25, 0.5))
+		prism.mesh = mesh
+		prism.material_override = mat
+		prism.position = base + Vector3(rng.randf_range(-0.9, 0.9), 0.6,
+			rng.randf_range(-0.9, 0.9))
+		prism.rotation = Vector3(rng.randf_range(-0.5, 0.5), rng.randf_range(0, TAU),
+			rng.randf_range(-0.5, 0.5))
+		sector_root.add_child(prism)
+	var light := OmniLight3D.new()
+	light.light_color = Color(0.35, 0.92, 1.0)
+	light.light_energy = 18.0
+	light.omni_range = 12.0
+	light.shadow_enabled = false
+	light.position = base + Vector3(0, 1.2, 0)
+	sector_root.add_child(light)
+
+
+func _salt(spot: Dictionary, rng: RandomNumberGenerator, mat: Material) -> void:
+	var base: Vector3 = spot["p"]
+	var sphere := SphereMesh.new()
+	sphere.radius = 1.0
+	sphere.height = 2.0
+	sphere.radial_segments = 8
+	sphere.rings = 4
+	for i in range(rng.randi_range(2, 4)):
+		var mi := MeshInstance3D.new()
+		mi.mesh = sphere
+		mi.material_override = mat
+		var s := rng.randf_range(0.6, 1.8)
+		mi.scale = Vector3(s * 1.5, s * 0.35, s * 1.2)
+		mi.position = base + Vector3(rng.randf_range(-1.2, 1.2), 0.2,
+			rng.randf_range(-1.2, 1.2))
+		sector_root.add_child(mi)
+
+
+func _ember(spot: Dictionary, rng: RandomNumberGenerator, mat: Material) -> void:
+	var base: Vector3 = spot["p"]
+	var mi := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = Vector3(rng.randf_range(2.0, 4.0), 0.08, rng.randf_range(0.25, 0.5))
+	mi.mesh = box
+	mi.material_override = mat
+	var dir: Vector3 = spot["dir"]
+	mi.position = base + Vector3(0, 0.12, 0)
+	sector_root.add_child(mi)
+	mi.look_at(base + dir, Vector3.UP)
+	var light := OmniLight3D.new()
+	light.light_color = Color(1.0, 0.30, 0.12)
+	light.light_energy = 14.0
+	light.omni_range = 10.0
+	light.shadow_enabled = false
+	light.position = mi.position + Vector3(0, 0.6, 0)
+	sector_root.add_child(light)
+
+
+func _jelly(spot: Dictionary, rng: RandomNumberGenerator, mat: Material) -> void:
+	var mi := MeshInstance3D.new()
+	var sphere := SphereMesh.new()
+	sphere.radius = 1.1
+	sphere.height = 2.2
+	sphere.radial_segments = 12
+	sphere.rings = 6
+	mi.mesh = sphere
+	mi.material_override = mat
+	var p: Vector3 = spot["p"] + Vector3(0, rng.randf_range(1.5, 3.5), 0)
+	mi.position = p
+	mi.scale = Vector3(1.2, 0.75, 1.2)
+	sector_root.add_child(mi)
+	var light := OmniLight3D.new()
+	light.light_color = Color(0.30, 0.48, 1.0)
+	light.light_energy = 8.0
+	light.omni_range = 9.0
+	light.shadow_enabled = false
+	mi.add_child(light)
+	_jellies.append({"node": mi, "base": p, "phase": rng.randf_range(0.0, TAU)})
+	_hazards.append({"node": mi, "radius": 2.9, "dps": 5.0, "kind": "jelly"})
+
+
+func _add_resonance(amount: float) -> void:
+	_resonance += amount
+	while _resonance >= _surge_next:
+		_resonance -= _surge_next
+		_surge += 1
+		_surge_next = round(_surge_next * 1.55)
+	if _surge_label:
+		_surge_label.text = "SURGE %02d  //  %d%%" % [_surge,
+			int(_resonance / _surge_next * 100.0)]
+
+
+func _record_run() -> void:
+	if _recorded:
+		return
+	_recorded = true
+	GameState.meta["3d_best_depth"] = maxf(
+		float(GameState.meta.get("3d_best_depth", 0.0)), sub.depth)
+	GameState.meta["3d_kills"] = int(GameState.meta.get("3d_kills", 0)) + _kills
+	GameState.meta["3d_sectors"] = int(GameState.meta.get("3d_sectors", 0)) + sector_index
+	GameState.save_meta()
+
+
 func _spawn_creatures() -> void:
 	for i in range(field.enemy_pos.size()):
 		var c := Creature3D.new()
@@ -386,6 +650,7 @@ func _spawn_creatures() -> void:
 
 func _on_enemy_died(pos: Vector3) -> void:
 	_kills += 1
+	_add_resonance(35.0)
 	if _kills_label:
 		_kills_label.text = "KILLS  %d" % _kills
 	_burst(pos)
@@ -450,8 +715,8 @@ func _build_camera() -> void:
 func _snap_camera() -> void:
 	var basis := Basis.from_euler(Vector3(pitch, yaw, 0.0))
 	var fwd := -basis.z
-	camera.global_position = sub.global_position - fwd * 8.4 + basis * Vector3(2.8, 3.6, 0.0)
-	camera.look_at(sub.global_position + fwd * 9.0 + Vector3.UP * 0.6, Vector3.UP)
+	camera.global_position = sub.global_position - fwd * 10.4 + basis * Vector3(3.2, 4.9, 0.0)
+	camera.look_at(sub.global_position + fwd * 11.0 + Vector3.UP * 0.9, Vector3.UP)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -471,15 +736,22 @@ func _process(delta: float) -> void:
 	_time += delta
 	var basis := Basis.from_euler(Vector3(pitch, yaw, 0.0))
 	var fwd := -basis.z
-	var desired := sub.global_position - fwd * 8.4 + basis * Vector3(2.8, 3.6, 0.0)
+	var desired := sub.global_position - fwd * 10.4 + basis * Vector3(3.2, 4.9, 0.0)
 	var q := field.query(desired)
 	if q.clearance < 1.2:
 		desired = q.nearest + q.normal * maxf(0.4, q.radius - 1.2)
 	camera.global_position = camera.global_position.lerp(desired, 1.0 - exp(-9.0 * delta))
-	camera.look_at(sub.global_position + fwd * 9.0 + Vector3.UP * 0.6, Vector3.UP)
+	camera.look_at(sub.global_position + fwd * 11.0 + Vector3.UP * 0.9, Vector3.UP)
 
 	if _shard:
 		_shard.rotate_y(delta * 0.55)
+	for j in _jellies:
+		var node: Node3D = j["node"]
+		if is_instance_valid(node):
+			var b: Vector3 = j["base"]
+			var ph: float = j["phase"]
+			node.global_position = b + Vector3(sin(_time * 0.5 + ph) * 2.2,
+				sin(_time * 0.8 + ph) * 1.2, cos(_time * 0.6 + ph) * 2.2)
 	_update_torpedoes(delta)
 	_update_combat(delta)
 	_update_hud()
@@ -531,6 +803,7 @@ func _on_shard_body(body: Node) -> void:
 	if _shard_taken or body != sub:
 		return
 	_shard_taken = true
+	_add_resonance(150.0)
 	if _shard:
 		_shard.visible = false
 	_progress.text = "SHARDS  1 / 1"
@@ -546,6 +819,7 @@ func _check_gate() -> void:
 		return
 	if sub.global_position.distance_to(field.exit_pos) < 4.6:
 		_sector_clear = true
+		_add_resonance(200.0)
 		if sector_index + 1 >= SECTOR_COUNT:
 			_objective.text = "TRENCH COMPLETE"
 			sub.controls = false
@@ -553,6 +827,7 @@ func _check_gate() -> void:
 			_banner.text = "TRENCH COMPLETE  //  R TO DIVE AGAIN"
 			_banner.visible = true
 			_banner.modulate.a = 1.0
+			_record_run()
 		else:
 			_objective.text = "SECTOR CLEAR"
 			get_tree().create_timer(1.8).timeout.connect(_advance_sector)
@@ -578,8 +853,18 @@ func _update_combat(delta: float) -> void:
 		var shake := sub.damage_flash * 0.35
 		camera.global_position += Vector3(randf_range(-shake, shake),
 			randf_range(-shake, shake), randf_range(-shake, shake))
+	_hazard_cd = maxf(0.0, _hazard_cd - delta)
+	if _hazard_cd <= 0.0:
+		for h in _hazards:
+			var node: Node3D = h["node"]
+			if is_instance_valid(node) and sub.global_position.distance_to(
+					node.global_position + Vector3(0, 1.5, 0)) < float(h["radius"]):
+				sub.take_hit(float(h["dps"]))
+				_hazard_cd = 0.7
+				break
 	if not sub.alive and not _dead:
 		_dead = true
+		_record_run()
 		sub.controls = false
 		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 		_banner.text = "HULL BREACH  //  R TO RETRY"
@@ -649,6 +934,8 @@ func _build_hud() -> void:
 	_bar_power.title = "REACTOR POWER"
 	_bar_power.bar_color = UI.AMBER
 	sys.add_child(_bar_power)
+	_surge_label = UI.micro("SURGE 00  //  0%", Color(0.62, 0.56, 0.86), 9)
+	sys.add_child(_surge_label)
 
 	var obj := VBoxContainer.new()
 	_hud_root.add_child(obj)

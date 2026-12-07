@@ -31,6 +31,7 @@ var lights_on := true
 var controls := true
 var damage_flash := 0.0
 var depth_base := 0.0
+var current := Vector3.ZERO
 
 var _start_y := 0.0
 var _fire_cd := 0.0
@@ -63,6 +64,7 @@ func _ready() -> void:
 		var packed: PackedScene = load(path)
 		if packed:
 			model = packed.instantiate()
+			model.scale = Vector3.ONE * 0.88
 			add_child(model)
 
 	_lamp = SpotLight3D.new()
@@ -113,6 +115,8 @@ func _physics_process(delta: float) -> void:
 		battery = maxf(0.0, battery - 17.0 * delta)
 	var target_speed := BOOST_SPEED if boosting else BASE_SPEED
 	vel = vel.move_toward(desired * target_speed, ACCEL * delta)
+	if current.length() > 0.01:
+		vel += current * delta
 
 	global_position += vel * delta
 	_clamp_to_trench()

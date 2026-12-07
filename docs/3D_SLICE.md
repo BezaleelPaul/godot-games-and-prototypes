@@ -48,6 +48,35 @@ count, radius range, branch count, descent pitch and loop flag
 tint. The HUD shows the sector code, name and real depth (`depth_start` from the
 table). Touching a gate loads the next sector; the ninth gate ends the run.
 
+## Biome props and hazards
+
+`SECTOR_PROPS` gives each sector a prop mix and a current strength:
+
+| Sector | Props | Hazard |
+| --- | --- | --- |
+| Sunlit Shelf | kelp, coral | none |
+| Kelp Maze | dense kelp | weak current |
+| Grand Reef | coral, jellyfish | jelly stings |
+| Midnight Trench | bare rock | none |
+| Glass Furnace | thermal vents, ember seams | vent burns |
+| Lost River | salt mounds | strong lateral current |
+| Silent Void | almost nothing | none |
+| Crystal Hollow | crystal clusters | none |
+| Abyssal Core | embers, vents | vent burns |
+
+Vents and jellies damage inside their radius on a cooldown; the current pushes
+the hull. Sector "mood" (`SECTOR_MOOD`) blends the accent into fog, ambient and
+background so the biomes separate.
+
+## Progression
+
+Resonance now feeds a local surge track: kills +35, shards +150, gates +200,
+with the next surge costing 1.55x more. The HUD shows `SURGE nn // n%`.
+
+Run results persist to `GameState.meta` under `3d_runs`, `3d_kills`,
+`3d_sectors` and `3d_best_depth` (written with `save_meta`, never touching the
+2D run save).
+
 ## Combat
 
 - The trench is a network: a main descent, two branches (one holding the
