@@ -683,8 +683,8 @@ func _burst(pos: Vector3) -> void:
 	mat.albedo_color = Color(0.55, 1.0, 0.95, 0.9)
 	p.mesh = quad
 	p.material_override = mat
-	p.global_position = pos
 	add_child(p)
+	p.global_position = pos
 	p.emitting = true
 	get_tree().create_timer(2.2).timeout.connect(p.queue_free)
 
