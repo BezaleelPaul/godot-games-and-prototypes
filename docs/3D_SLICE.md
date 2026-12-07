@@ -30,7 +30,8 @@ Shift boost, F lights, Esc release mouse, R restart.
 | NEREID model | `assets/models/nereid.glb` | Crew sphere, equipment body, sail, twin ducted thrusters, tanks, landing frame and manipulator arm; `tools/art/build_nereid.py` (~13.7k tris) |
 | Hull material | `shaders/hull_triplanar.gdshader` + `assets/textures3d/hull_*.png` | Painted metal with panel seams, chipped paint, rust weeps and a Fresnel rim; `tools/art/build_hull_textures.py` |
 | Angler model | `assets/models/angler3d.glb` | Jaw/tail/lure nodes for procedural animation; `tools/art/build_angler3d.py` |
-| Creatures | `scripts3d/creature3d.gd` | Patrol, chase when lit, bite, two torpedo hits to kill |
+| Creatures | `scripts3d/creature3d.gd` | Lofted 2.6 m angler: hinged jaw, plate fins, teeth, illicium with a glowing esca; patrol, chase when lit, bite, two torpedo hits |
+| Fish skin | `assets/textures3d/fish_albedo.png` + `fish_normal.png` | Mottled hide, object-space triplanar; `tools/art/build_fish_textures.py` |
 
 Collision is a distance query against the corridor field, not mesh physics. The
 hull is pushed back to the nearest valid point and the outward velocity is
@@ -173,7 +174,7 @@ A damaged reactor drains power faster and locks boost. Gates repair 30 % of
 every subsystem, so a bad sector is survivable but you feel it. The HUD lists
 the three worst components in amber, red under 50 %.
 
-Scale is enforced by tests: NEREID 3.62 m, angler 2.18 m (`SysTests`), with the
+Scale is enforced by tests: NEREID 3.62 m, angler 2.60 m (`SysTests`), with the
 fish required to stay under 78 % of the boat's length.
 
 ## Combat

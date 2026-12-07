@@ -1,28 +1,121 @@
 #!/usr/bin/env python3
-"""Build and export the 3D angler used in the trench slice.
+"""Build and export the trench angler.
 
     blender -b --factory-startup --python tools/art/build_angler3d.py -- \
         --out abyssal_frontier/assets/models/angler3d.glb
 
-Bow at +Y in Blender, so the model faces Godot -Z. The jaw, tail and lure are
-separate nodes (empties) so GDScript can animate them without a skeleton.
+Blender axes: nose +Y, up +Z. The glTF exporter maps +Y to -Z, so the fish
+arrives in Godot facing forward.
+
+The body is lofted from elliptical sections (laterally compressed, heavy
+jaw), with a hinged lower jaw, a lofted tail on its own empty, plate-built
+fins, an illicium with a glowing esca, and teeth along both jaw lines.
+
+Jaw / Tail / Lure are separate empties so GDScript animates them without a
+skeleton. Overall length is about 2.4 m: clearly shorter than the 3.6 m boat.
 """
 import argparse
 import math
 import os
 import sys
 
+import bmesh
 import bpy
+from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import scenekit as K  # noqa: E402
 
+TAU = math.tau
+
 
 def args():
-    argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     p = argparse.ArgumentParser()
     p.add_argument("--out", default="abyssal_frontier/assets/models/angler3d.glb")
     return p.parse_args(argv)
+
+
+def recalc(obj):
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(obj.data)
+    bm.free()
+    return obj
+
+
+def smooth(obj):
+    for poly in obj.data.polygons:
+        poly.use_smooth = True
+    return obj
+
+
+def mesh_object(name, verts, faces, mat):
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts, [], faces)
+    me.update()
+    ob = bpy.data.objects.new(name, me)
+    bpy.context.collection.objects.link(ob)
+    if mat:
+        me.materials.append(mat)
+    recalc(ob)
+    return ob
+
+
+def loft(name, sections, segs, mat, cap_front=True, cap_back=True):
+    """sections: [(y, half_width, half_height, z_centre), ...] nose to tail."""
+    verts = []
+    faces = []
+    rings = []
+    for (y, w, h, zc) in sections:
+        ring = []
+        for i in range(segs):
+            a = TAU * i / segs
+            ring.append(len(verts))
+            verts.append((math.cos(a) * w, y, zc + math.sin(a) * h))
+        rings.append(ring)
+
+    for r in range(len(rings) - 1):
+        for i in range(segs):
+            j = (i + 1) % segs
+            faces.append((rings[r][i], rings[r][j], rings[r + 1][j],
+                          rings[r + 1][i]))
+
+    if cap_front:
+        c = len(verts)
+        y, w, h, zc = sections[0]
+        verts.append((0.0, y, zc))
+        for i in range(segs):
+            j = (i + 1) % segs
+            faces.append((rings[0][j], rings[0][i], c))
+    if cap_back:
+        c = len(verts)
+        y, w, h, zc = sections[-1]
+        verts.append((0.0, y, zc))
+        for i in range(segs):
+            j = (i + 1) % segs
+            faces.append((rings[-1][i], rings[-1][j], c))
+
+    ob = mesh_object(name, verts, faces, mat)
+    smooth(ob)
+    return ob
+
+
+def plate(name, pts, normal, thickness, mat):
+    """A flat fin polygon extruded a couple of centimetres along its normal."""
+    n = Vector(normal).normalized() * thickness * 0.5
+    front = [tuple(Vector(p) + n) for p in pts]
+    back = [tuple(Vector(p) - n) for p in pts]
+    verts = front + back
+    k = len(pts)
+    faces = [tuple(range(k)), tuple(range(2 * k - 1, k - 1, -1))]
+    for i in range(k):
+        j = (i + 1) % k
+        faces.append((i, j, k + j, k + i))
+    ob = mesh_object(name, verts, faces, mat)
+    smooth(ob)
+    return ob
 
 
 def empty(name, loc):
@@ -33,8 +126,21 @@ def empty(name, loc):
 
 
 def parent_to(child, parent):
+    # matrix_world is only valid after an update; snapshot the child, reparent,
+    # then restore so the mesh does not jump by the parent's offset.
+    bpy.context.view_layer.update()
+    world = child.matrix_world.copy()
     child.parent = parent
     child.matrix_parent_inverse = parent.matrix_world.inverted()
+    child.matrix_world = world
+
+
+def strut(name, a, b, r0, r1, mat, verts=8):
+    va, vb = Vector(a), Vector(b)
+    d = vb - va
+    o = K.cone(name, tuple((va + vb) * 0.5), r1, r0, d.length, mat, verts=verts)
+    o.rotation_euler = d.to_track_quat("Z", "Y").to_euler()
+    return o
 
 
 def build():
@@ -42,70 +148,157 @@ def build():
     for o in list(bpy.data.objects):
         bpy.data.objects.remove(o, do_unlink=True)
 
-    hide = K.mat_base("angler_hide", (0.030, 0.048, 0.050), 0.48, metal=0.05)
-    fin = K.mat_emit("angler_fin", (0.05, 0.22, 0.24), 0.55)
-    bone = K.mat_base("angler_bone", (0.62, 0.60, 0.54), 0.42)
-    lure = K.mat_emit("angler_lure", (0.45, 0.95, 1.0), 6.0)
-    eye = K.mat_emit("angler_eye", (1.0, 0.45, 0.22), 4.0)
+    hide = K.mat_base("angler_hide", (0.030, 0.048, 0.052), 0.52)
+    belly = K.mat_base("angler_belly", (0.070, 0.090, 0.090), 0.58)
+    fin = K.mat_base("angler_fin", (0.045, 0.075, 0.078), 0.62)
+    mouth = K.mat_base("angler_mouth", (0.006, 0.010, 0.012), 0.80)
+    bone = K.mat_base("angler_tooth", (0.620, 0.600, 0.520), 0.40)
+    eye = K.mat_emit("angler_eye", (1.0, 0.42, 0.18), 3.2)
+    esca = K.mat_emit("angler_esca", (0.45, 0.95, 1.0), 6.0)
 
-    # Body and head.
-    K.sphere("body", (0, -0.15, 0), (0.66, 1.45, 0.72), hide, seg=20, rings=12)
-    K.sphere("head", (0, 1.15, 0.04), (0.86, 0.86, 0.80), hide, seg=22, rings=14)
-    K.sphere("brow", (0, 1.45, 0.30), (0.70, 0.45, 0.42), hide, seg=18, rings=10)
+    # ---- body ------------------------------------------------------------
+    body_sections = [
+        (1.10, 0.020, 0.020, 0.020),
+        (1.00, 0.090, 0.070, 0.020),
+        (0.85, 0.170, 0.150, 0.030),
+        (0.62, 0.240, 0.220, 0.040),
+        (0.35, 0.270, 0.270, 0.040),
+        (0.05, 0.240, 0.260, 0.030),
+        (-0.25, 0.180, 0.210, 0.020),
+        (-0.55, 0.110, 0.140, 0.010),
+        (-0.75, 0.060, 0.090, 0.000),
+    ]
+    loft("body", body_sections, 18, hide, cap_back=False)
 
-    # Jaw on a hinge empty so it can open.
-    jaw = empty("Jaw", (0, 1.25, -0.10))
-    jaw_mesh = K.sphere("jaw_mesh", (0, 1.62, -0.42), (0.62, 0.58, 0.34), hide,
-                        seg=18, rings=10)
-    parent_to(jaw_mesh, jaw)
-    for i in range(5):
-        t = K.cone(f"tooth{i}", (-0.38 + i * 0.19, 1.92, -0.30),
-                   0.05, 0.008, 0.20, bone, rot=(math.radians(90), 0, 0), verts=6)
-        parent_to(t, jaw)
+    # Pale belly: a shallow loft tucked under the body.
+    loft("belly", [
+        (0.80, 0.020, 0.012, -0.120),
+        (0.60, 0.120, 0.030, -0.170),
+        (0.30, 0.140, 0.035, -0.190),
+        (0.00, 0.110, 0.030, -0.185),
+        (-0.35, 0.060, 0.020, -0.150),
+        (-0.62, 0.025, 0.012, -0.100),
+    ], 14, belly)
 
-    # Eyes.
+    # ---- tail on its own empty ------------------------------------------
+    tail_pivot = empty("Tail", (0.0, -0.72, 0.0))
+    tail = loft("tail", [
+        (-0.72, 0.058, 0.088, 0.000),
+        (-0.86, 0.036, 0.055, 0.000),
+        (-0.98, 0.016, 0.022, 0.000),
+    ], 14, hide, cap_front=False)
+    parent_to(tail, tail_pivot)
+    caudal = plate("caudal", [
+        (0.0, -0.95, 0.02), (0.0, -1.28, 0.34), (0.0, -1.16, 0.03),
+        (0.0, -1.28, -0.30), (0.0, -0.95, -0.03),
+    ], (1.0, 0.0, 0.0), 0.030, fin)
+    parent_to(caudal, tail_pivot)
+
+    # ---- hinged lower jaw ------------------------------------------------
+    jaw_pivot = empty("Jaw", (0.0, 0.34, -0.10))
+    jaw = loft("jaw", [
+        (0.98, 0.018, 0.018, -0.120),
+        (0.86, 0.105, 0.035, -0.150),
+        (0.62, 0.170, 0.045, -0.195),
+        (0.40, 0.160, 0.045, -0.205),
+    ], 14, hide, cap_front=True, cap_back=True)
+    parent_to(jaw, jaw_pivot)
+    jaw_pivot.rotation_euler = (math.radians(-14.0), 0.0, 0.0)
+
+    # Throat: dark interior so the open mouth reads as a cavity.
+    throat = loft("throat", [
+        (0.92, 0.015, 0.012, -0.080),
+        (0.75, 0.090, 0.035, -0.105),
+        (0.55, 0.130, 0.045, -0.120),
+        (0.40, 0.110, 0.040, -0.120),
+    ], 12, mouth)
+    parent_to(throat, jaw_pivot)
+
+    # Teeth: upper row on the body, lower row on the jaw.
+    for i in range(9):
+        t = i / 8.0
+        y = 0.96 - t * 0.44
+        x = 0.020 + math.sin(t * math.pi) * 0.150
+        h = 0.055 + math.sin(t * math.pi) * 0.085
+        for sx in (-1, 1):
+            K.cone(f"tooth_u{i}_{sx}", (x * sx, y, -0.175 - h * 0.5),
+                   0.011, 0.002, h, bone,
+                   rot=(math.radians(180), 0, 0), verts=6)
+    for i in range(7):
+        t = i / 6.0
+        y = 0.94 - t * 0.46
+        x = 0.018 + math.sin(t * math.pi) * 0.120
+        h = 0.050 + math.sin(t * math.pi) * 0.070
+        for sx in (-1, 1):
+            tooth = K.cone(f"tooth_l{i}_{sx}", (x * sx, y, -0.20 + h * 0.5),
+                           0.010, 0.002, h, bone, verts=6)
+            parent_to(tooth, jaw_pivot)
+
+    # ---- eyes ------------------------------------------------------------
     for sx in (-1, 1):
-        K.sphere(f"eye{sx}", (0.46 * sx, 1.62, 0.52), (0.11, 0.11, 0.11), eye,
-                 seg=12, rings=6)
+        K.sphere(f"eye{sx}", (0.145 * sx, 0.74, 0.115),
+                 (0.048, 0.048, 0.048), eye, seg=16, rings=8)
+        K.sphere(f"pupil{sx}", (0.160 * sx, 0.762, 0.115),
+                 (0.022, 0.010, 0.022), mouth, seg=12, rings=6)
 
-    # Lure stalk curving forward, tipped with an emissive bulb.
-    pts = [(0.0, 1.85, 0.62), (0.05, 2.35, 0.72), (0.0, 2.62, 0.35)]
-    for i in range(len(pts) - 1):
-        a = pts[i]
-        b = pts[i + 1]
-        mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2)
-        length = math.dist(a, b)
-        c = K.cyl(f"stalk{i}", mid, 0.035, length, hide, verts=8)
-        c.rotation_euler = (math.atan2(b[1] - a[1], b[2] - a[2]) - math.pi / 2,
-                            0.0, 0.0)
-    lure_node = empty("Lure", (0.0, 2.70, 0.30))
-    bulb = K.sphere("lure_bulb", (0.0, 2.70, 0.30), (0.18, 0.18, 0.18), lure,
+    # ---- fins ------------------------------------------------------------
+    dorsal = plate("dorsal", [
+        (0.0, 0.05, 0.290), (0.0, -0.18, 0.380), (0.0, -0.46, 0.300),
+        (0.0, -0.62, 0.190), (0.0, -0.50, 0.170), (0.0, -0.10, 0.250),
+    ], (1.0, 0.0, 0.0), 0.026, fin)
+
+    plate("anal", [
+        (0.0, -0.24, -0.230), (0.0, -0.46, -0.320), (0.0, -0.66, -0.190),
+        (0.0, -0.60, -0.140), (0.0, -0.34, -0.180),
+    ], (1.0, 0.0, 0.0), 0.024, fin)
+
+    for sx in (-1, 1):
+        plate(f"pectoral{sx}", [
+            (0.150 * sx, 0.10, -0.040),
+            (0.330 * sx, -0.02, -0.090),
+            (0.420 * sx, -0.26, -0.020),
+            (0.250 * sx, -0.20, 0.020),
+        ], (0.0, 0.0, 1.0), 0.022, fin)
+        plate(f"pelvic{sx}", [
+            (0.075 * sx, 0.08, -0.185),
+            (0.150 * sx, -0.10, -0.255),
+            (0.070 * sx, -0.24, -0.215),
+        ], (0.0, 0.0, 1.0), 0.018, fin)
+
+    # ---- gill slits and lateral line ------------------------------------
+    for sx in (-1, 1):
+        for i in range(3):
+            y = 0.30 - i * 0.055
+            plate(f"gill{sx}_{i}", [
+                (0.250 * sx, y, 0.080),
+                (0.245 * sx, y - 0.020, 0.020),
+                (0.238 * sx, y - 0.030, -0.060),
+                (0.244 * sx, y - 0.006, -0.030),
+            ], (1.0, 0.0, 0.0), 0.008, mouth)
+        for i in range(5):
+            y = 0.15 - i * 0.13
+            K.sphere(f"line{sx}_{i}", (0.205 * sx, y, 0.020),
+                     (0.012, 0.012, 0.012), belly, seg=8, rings=4)
+
+    # ---- illicium (lure) -------------------------------------------------
+    lure_pivot = empty("Lure", (0.0, 0.60, 0.29))
+    stalk_pts = [(0.0, 0.60, 0.29), (0.0, 0.78, 0.44), (0.0, 1.02, 0.46),
+                 (0.0, 1.22, 0.36)]
+    for i in range(len(stalk_pts) - 1):
+        s = strut(f"stalk{i}", stalk_pts[i], stalk_pts[i + 1],
+                  0.020 - i * 0.004, 0.016 - i * 0.004, hide, 8)
+        parent_to(s, lure_pivot)
+    bulb = K.sphere("esca", (0.0, 1.26, 0.34), (0.060, 0.060, 0.060), esca,
                     seg=16, rings=8)
-    parent_to(bulb, lure_node)
+    parent_to(bulb, lure_pivot)
+    for i in range(3):
+        a = TAU * i / 3.0
+        barb = K.cone(f"barb{i}", (math.cos(a) * 0.045, 1.26 + math.sin(a) * 0.02,
+                                   0.34 + math.sin(a) * 0.045),
+                      0.008, 0.001, 0.05, hide, verts=5)
+        parent_to(barb, lure_pivot)
 
-    # Fins.
-    for sx in (-1, 1):
-        K.cube(f"fin_side{sx}", (0.62 * sx, -0.35, 0.0), (0.42, 0.62, 0.035),
-               fin, rot=(0.0, 0.0, 0.32 * sx), bevel=0.01)
-    K.cube("fin_dorsal", (0.0, -0.25, 0.62), (0.035, 0.62, 0.42), fin,
-           rot=(0.0, 0.0, 0.0), bevel=0.01)
-    # Tail on a sway empty.
-    tail = empty("Tail", (0.0, -1.20, 0.0))
-    tail_fin = K.cube("tail_fin", (0.0, -1.95, 0.0), (0.04, 0.62, 0.58), fin,
-                      rot=(0.0, 0.0, 0.0), bevel=0.01)
-    parent_to(tail_fin, tail)
-
-    # Lateral line of faint photophores.
-    for i in range(6):
-        K.sphere(f"dot{i}", (0.55, -0.9 + i * 0.35, 0.18), (0.035, 0.035, 0.035),
-                 fin, seg=8, rings=4)
-
-    tris = 0
-    for o in bpy.data.objects:
-        if o.type == "MESH":
-            o.data.calc_loop_triangles()
-            tris += len(o.data.loop_triangles)
-    print("angler tris", tris)
+    bpy.context.view_layer.update()
 
 
 def main():
@@ -121,7 +314,12 @@ def main():
         export_cameras=False,
         export_lights=False,
     )
-    print("exported", a.out)
+    tris = 0
+    for o in bpy.data.objects:
+        if o.type == "MESH":
+            o.data.calc_loop_triangles()
+            tris += len(o.data.loop_triangles)
+    print("exported", a.out, "objects", len(bpy.data.objects), "tris", tris)
 
 
 if __name__ == "__main__":

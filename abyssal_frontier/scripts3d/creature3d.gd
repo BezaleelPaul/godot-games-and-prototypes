@@ -8,10 +8,13 @@ signal died(pos: Vector3)
 
 ## A trench angler is roughly 2 m nose to tail: smaller than the 3.5 m NEREID,
 ## close enough to be dangerous, big enough to read.
-const MODEL_SCALE := 0.40
-const BITE_RANGE := 2.2
+const MODEL_SCALE := 1.0
+const BITE_RANGE := 2.6
 const BITE_DAMAGE := 6.0
 const BITE_DELAY := 1.4
+
+const FISH_ALBEDO := preload("res://assets/textures3d/fish_albedo.png")
+const FISH_NORMAL := preload("res://assets/textures3d/fish_normal.png")
 
 var field: TrenchField3D
 var player: Node3D
@@ -47,6 +50,7 @@ func _ready() -> void:
 			_model.scale = Vector3.ONE * MODEL_SCALE
 			add_child(_model)
 			_base_scale = _model.scale
+			_apply_skin(_model)
 	_jaw = find_child("Jaw", true, false)
 	_tail = find_child("Tail", true, false)
 	var lure := find_child("Lure", true, false)
@@ -58,6 +62,30 @@ func _ready() -> void:
 		_lure_light.shadow_enabled = false
 		lure.add_child(_lure_light)
 	_wander_target = home
+
+
+## Mottled hide via object-space triplanar, so the 2.4 m fish does not need UVs.
+func _apply_skin(root: Node) -> void:
+	var skin := StandardMaterial3D.new()
+	skin.albedo_texture = FISH_ALBEDO
+	skin.normal_enabled = true
+	skin.normal_texture = FISH_NORMAL
+	skin.normal_scale = 0.9
+	skin.uv1_triplanar = true
+	skin.uv1_scale = Vector3(1.8, 1.8, 1.8)
+	skin.roughness = 0.48
+	skin.metallic_specular = 0.55
+	for mi in root.find_children("*", "MeshInstance3D", true, false):
+		var mesh: Mesh = mi.mesh
+		if mesh == null:
+			continue
+		for s in range(mesh.get_surface_count()):
+			var m: Material = mesh.surface_get_material(s)
+			if m == null:
+				continue
+			var n := m.resource_name.to_lower()
+			if n.contains("hide") or n.contains("fin"):
+				mi.set_surface_override_material(s, skin)
 
 
 func setup(field_ref: TrenchField3D, player_ref: Node3D, home_pos: Vector3) -> void:
@@ -111,7 +139,7 @@ func _physics_process(delta: float) -> void:
 	if _tail:
 		_tail.rotation.y = sin(_time * 5.0 + 0.7) * 0.55
 	if _jaw:
-		var open := 0.55 if dist < BITE_RANGE + 2.0 else 0.0
+		var open := -0.55 if dist < BITE_RANGE + 2.0 else 0.0
 		_jaw.rotation.x = lerpf(_jaw.rotation.x, open, 1.0 - exp(-6.0 * delta))
 	if _lure_light:
 		_lure_light.light_energy = 24.0 + sin(_time * 5.5) * 8.0
