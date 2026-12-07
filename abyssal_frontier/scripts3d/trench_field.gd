@@ -21,6 +21,8 @@ var exit_pos := Vector3.ZERO
 var shard_pos := Vector3.ZERO
 var enemy_pos: Array[Vector3] = []
 var route: Array[Vector3] = []
+## Rooms the assembler should place: [{"kind": "shard", "node": 12}, ...].
+var rooms: Array[Dictionary] = []
 
 
 func add_segment(p0: Vector3, p1: Vector3, r0: float, r1: float) -> void:
@@ -82,6 +84,63 @@ func query(p: Vector3) -> Dictionary:
 		"normal": best_normal,
 		"dir": best_dir,
 	}
+
+
+## Build a field from an authored map (tools/maps/build_maps.py). Returns
+## false when the data is unusable so the caller can fall back to generation.
+func load_map(map: Dictionary) -> bool:
+	var nodes: Array = map.get("nodes", [])
+	var segs: Array = map.get("segments", [])
+	if nodes.size() < 2 or segs.is_empty():
+		return false
+	for n in nodes:
+		var p: Array = n.get("p", [])
+		if p.size() < 3:
+			return false
+		add_node(Vector3(float(p[0]), float(p[1]), float(p[2])),
+			maxf(5.0, float(n.get("r", 8.0))))
+	for s in segs:
+		var ia := int(s.get("a", -1))
+		var ib := int(s.get("b", -1))
+		if ia < 0 or ib < 0 or ia == ib:
+			return false
+		if ia >= node_pos.size() or ib >= node_pos.size():
+			return false
+		add_segment_i(ia, ib, float(s.get("ra", node_r[ia])),
+			float(s.get("rb", node_r[ib])))
+
+	var marks: Dictionary = map.get("markers", {})
+	start_pos = node_pos[_mark(marks, "start", 0)]
+	exit_pos = node_pos[_mark(marks, "exit", node_pos.size() - 1)]
+	shard_pos = node_pos[_mark(marks, "shard", node_pos.size() - 1)]
+
+	route.clear()
+	for p in node_pos:
+		route.append(p)
+	enemy_pos.clear()
+	for e in map.get("enemies", []):
+		enemy_pos.append(Vector3(float(e[0]), float(e[1]), float(e[2])))
+
+	rooms.clear()
+	for r in map.get("rooms", []):
+		rooms.append({"kind": String(r.get("kind", "gate")),
+			"node": clampi(int(r.get("node", 0)), 0, node_pos.size() - 1)})
+	return true
+
+
+func _mark(marks: Dictionary, key: String, fallback: int) -> int:
+	return clampi(int(marks.get(key, fallback)), 0, node_pos.size() - 1)
+
+
+func nearest_node(p: Vector3) -> int:
+	var best := 0
+	var best_d := 1.0e20
+	for i in range(node_pos.size()):
+		var d := node_pos[i].distance_squared_to(p)
+		if d < best_d:
+			best_d = d
+			best = i
+	return best
 
 
 const SECTOR_SHAPE := [
@@ -148,6 +207,9 @@ func build_sector(index: int, seed_value: int) -> void:
 	# The shard chamber is the end of the last branch.
 	if shard_pos == Vector3.ZERO:
 		shard_pos = pos + Vector3(0, 3, 0)
+	rooms.clear()
+	rooms.append({"kind": "shard", "node": nearest_node(shard_pos)})
+	rooms.append({"kind": "gate", "node": nearest_node(exit_pos)})
 
 
 func _make_branch(rng: RandomNumberGenerator, origin_node: int, origin: Vector3,

@@ -21,23 +21,16 @@ static func decorate(root: Node3D, field: TrenchField3D, sector: int,
 		rock_mat: Material, kelp: int, coral: int) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 900 + sector * 37
-	_place_room(root, ROOMS["shard"], field.shard_pos, field, rock_mat)
-	_place_room(root, ROOMS["gate"], field.exit_pos, field, rock_mat)
+	# Authored maps declare their rooms; procedural sectors populate the same
+	# list in TrenchField3D.build_sector, so this is the only placement path.
+	for room in field.rooms:
+		var kind := String(room.get("kind", "gate"))
+		if ROOMS.has(kind):
+			_place_room(root, ROOMS[kind], int(room.get("node", 0)), field, rock_mat)
 	_scatter(root, field, rng, "kelp", kelp)
 	_scatter(root, field, rng, "coral", coral)
 	_scatter(root, field, rng, "stalactites", 3)
 	_scatter(root, field, rng, "boulders", 3)
-
-
-static func _nearest_node(field: TrenchField3D, pos: Vector3) -> int:
-	var best := 0
-	var best_d := 1.0e20
-	for i in range(field.node_pos.size()):
-		var d := field.node_pos[i].distance_squared_to(pos)
-		if d < best_d:
-			best_d = d
-			best = i
-	return best
 
 
 ## Direction continuing out through the node, away from the corridor.
@@ -50,14 +43,14 @@ static func _out_dir(field: TrenchField3D, node: int) -> Vector3:
 	return Vector3.FORWARD
 
 
-static func _place_room(root: Node3D, path: String, pos: Vector3,
+static func _place_room(root: Node3D, path: String, node: int,
 		field: TrenchField3D, rock_mat: Material) -> void:
-	if not ResourceLoader.exists(path):
+	if not ResourceLoader.exists(path) or node < 0 or node >= field.node_pos.size():
 		return
 	var packed: PackedScene = load(path)
 	if packed == null:
 		return
-	var node := _nearest_node(field, pos)
+	var pos: Vector3 = field.node_pos[node]
 	var radius: float = field.node_r[node]
 	var dir := _out_dir(field, node)
 	var room := packed.instantiate()

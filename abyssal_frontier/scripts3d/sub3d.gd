@@ -100,8 +100,8 @@ func _ready() -> void:
 
 	_engine_glow = OmniLight3D.new()
 	_engine_glow.position = Vector3(0.0, 0.0, 2.3)
-	_engine_glow.omni_range = 12.0
-	_engine_glow.light_energy = 3.0
+	_engine_glow.omni_range = 9.0
+	_engine_glow.light_energy = 0.8
 	_engine_glow.light_color = Color(1.0, 0.55, 0.22)
 	add_child(_engine_glow)
 
@@ -149,7 +149,7 @@ func _physics_process(delta: float) -> void:
 	o2 = maxf(0.0, o2 - 0.45 * delta)
 	if lights_on:
 		battery = maxf(0.0, battery - 0.25 * delta)
-	_engine_glow.light_energy = 2.4 + (3.0 if boosting else 0.0) + sin(_time * 9.0) * 0.4
+	_engine_glow.light_energy = 0.7 + (1.6 if boosting else 0.0) + sin(_time * 9.0) * 0.18
 	if _engine:
 		var spd_now := vel.length()
 		_engine.pitch_scale = 0.82 + spd_now * 0.022

@@ -18,7 +18,8 @@ Shift boost, F lights, Esc release mouse, R restart.
 
 | Piece | File | Notes |
 | --- | --- | --- |
-| Trench field | `scripts3d/trench_field.gd` | Union of tapered capsule corridors; branches and a shard chamber |
+| Trench field | `scripts3d/trench_field.gd` | Union of tapered capsule corridors; loads authored maps, generates the rest |
+| Maps | `assets/maps/sector_XX.json` | Hand-designed layouts; `tools/maps/build_maps.py` authors, validates and previews them |
 | Rock shell | `scripts3d/trench_view.gd` | Wider-than-tall irregular passages with non-planar rings, outward-only displacement, stitched rims and capped dead ends |
 | Sub | `scripts3d/sub3d.gd` | Camera-relative thrust, hull clamping, headlamp, torpedoes |
 | Slice | `scripts3d/dive3d.gd` | Environment, lighting, chase camera, nine-sector run, HUD |
@@ -31,6 +32,50 @@ Shift boost, F lights, Esc release mouse, R restart.
 Collision is a distance query against the corridor field, not mesh physics. The
 hull is pushed back to the nearest valid point and the outward velocity is
 removed, so sliding is automatic and the sub cannot wedge.
+
+## Authored maps
+
+Three sectors are hand-designed; the other six still generate. A sector uses
+`assets/maps/sector_XX.json` when it exists and falls back to the generator when
+it does not, so adding maps is incremental and never breaks the run.
+
+Layouts are edited as **waypoint lanes** in `tools/maps/build_maps.py`:
+
+```python
+{
+  "id": "main",
+  "points": [V(0, 0, 0), V(1, -2, -24), V(-4, -5, -46), ...],
+  "radii":  [9.0, 9.5, 10.5, ...],
+}
+```
+
+- **Forward is -Z, depth is -Y.** Waypoints are authored top-down, exactly as
+  the plan render shows them.
+- **Branches** attach to a parent lane and node: `"branch": ("main", 5)`.
+- **Loops** close with `"rejoin": ("main", 7)`, so the cave is a network.
+- **Markers** name the start, exit and shard as `(lane, node)` pairs.
+- **Rooms** are `(kind, lane, node)`; enemies are `(lane, node)`.
+
+The tool densifies lanes with a sine bulge between waypoints, so corridors sweep
+instead of kinking, then validates:
+
+| Check | Failure |
+| --- | --- |
+| junction radius ≥ 5.5 m | the hull cannot turn |
+| segment length 8–34 m | unreadable or too long for the shell |
+| start reaches exit and shard | unplayable layout |
+| no orphaned corridor | dead geometry |
+| markers distinct | shard and exit on the same node |
+| rooms reference real nodes | assembler crash |
+
+```sh
+python3 tools/maps/build_maps.py
+```
+
+It writes the JSON, re-renders `docs/art/maps/sector_XX_plan.png`, and exits
+non-zero if a layout is unplayable. `tests/MapTests.tscn` repeats the same
+checks inside Godot, plus hull clearance at every marker and enemy placement, so
+a bad map fails `./tools/verify.sh`.
 
 ## Rebuild the model
 

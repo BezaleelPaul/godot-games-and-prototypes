@@ -50,7 +50,11 @@ def build():
           verts=28)
     smooth(bpy.data.objects["hull"])
     K.sphere("bow", (0, 1.80, 0), (1.00, 0.95, 1.00), hull, seg=28, rings=16)
-    K.sphere("stern", (0, -1.80, 0), (1.00, 0.90, 1.00), hull, seg=28, rings=16)
+    # Stern tapers into the propulsor instead of ending in a ball, so the boat
+    # still reads as a boat from a chase camera.
+    K.cone("stern_taper", (0, -1.95, 0), 0.62, 1.00, 0.72, hull,
+           rot=(math.radians(-90), 0, 0), verts=28)
+    smooth(bpy.data.objects["stern_taper"])
     # Hull banding.
     for y in (-0.7, 0.55):
         K.torus(f"band{y}", (0, y, 0), 1.005, 0.022, trim,

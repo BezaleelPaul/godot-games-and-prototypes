@@ -132,7 +132,11 @@ func _load_sector(index: int) -> void:
 	add_child(sector_root)
 
 	field = TrenchField3D.new()
-	field.build_sector(sector_index, RUN_SEED + sector_index * 977)
+	# Authored map first; generation is the fallback so a sector without a map
+	# (or with a broken one) still plays.
+	var authored := MapLibrary.load_sector(sector_index)
+	if authored.is_empty() or not field.load_map(authored):
+		field.build_sector(sector_index, RUN_SEED + sector_index * 977)
 
 	var dir := (field.route[1] - field.route[0]).normalized()
 	sub.field = field
@@ -351,11 +355,12 @@ func _build_props() -> void:
 	sector_root.add_child(_shard)
 
 	var crystal_mat := StandardMaterial3D.new()
-	crystal_mat.albedo_color = Color(0.10, 0.55, 0.60)
+	crystal_mat.albedo_color = Color(0.05, 0.28, 0.33)
 	crystal_mat.emission_enabled = true
-	crystal_mat.emission = Color(0.35, 0.95, 1.0)
-	crystal_mat.emission_energy_multiplier = 2.2
-	crystal_mat.roughness = 0.2
+	crystal_mat.emission = Color(0.18, 0.78, 0.92)
+	crystal_mat.emission_energy_multiplier = 0.9
+	crystal_mat.roughness = 0.34
+	crystal_mat.metallic = 0.25
 	for i in range(5):
 		var prism := MeshInstance3D.new()
 		var mesh := PrismMesh.new()
@@ -368,8 +373,8 @@ func _build_props() -> void:
 
 	var shard_light := OmniLight3D.new()
 	shard_light.light_color = Color(0.35, 0.95, 1.0)
-	shard_light.light_energy = 20.0
-	shard_light.omni_range = 18.0
+	shard_light.light_energy = 26.0
+	shard_light.omni_range = 24.0
 	shard_light.shadow_enabled = false
 	_shard.add_child(shard_light)
 
@@ -708,8 +713,8 @@ func _build_camera() -> void:
 
 	var fill := OmniLight3D.new()
 	fill.light_color = Color(0.30, 0.55, 0.62)
-	fill.light_energy = 9.0
-	fill.omni_range = 22.0
+	fill.light_energy = 3.2
+	fill.omni_range = 18.0
 	fill.shadow_enabled = false
 	camera.add_child(fill)
 
@@ -717,8 +722,8 @@ func _build_camera() -> void:
 func _snap_camera() -> void:
 	var basis := Basis.from_euler(Vector3(pitch, yaw, 0.0))
 	var fwd := -basis.z
-	camera.global_position = sub.global_position - fwd * 10.4 + basis * Vector3(3.2, 4.9, 0.0)
-	camera.look_at(sub.global_position + fwd * 11.0 + Vector3.UP * 0.9, Vector3.UP)
+	camera.global_position = sub.global_position - fwd * 9.4 + basis * Vector3(6.2, 3.0, 0.0)
+	camera.look_at(sub.global_position + fwd * 6.0 + Vector3.UP * 0.4, Vector3.UP)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -738,12 +743,12 @@ func _process(delta: float) -> void:
 	_time += delta
 	var basis := Basis.from_euler(Vector3(pitch, yaw, 0.0))
 	var fwd := -basis.z
-	var desired := sub.global_position - fwd * 10.4 + basis * Vector3(3.2, 4.9, 0.0)
+	var desired := sub.global_position - fwd * 9.4 + basis * Vector3(6.2, 3.0, 0.0)
 	var q := field.query(desired)
 	if q.clearance < 1.2:
 		desired = q.nearest + q.normal * maxf(0.4, q.radius - 1.2)
 	camera.global_position = camera.global_position.lerp(desired, 1.0 - exp(-9.0 * delta))
-	camera.look_at(sub.global_position + fwd * 11.0 + Vector3.UP * 0.9, Vector3.UP)
+	camera.look_at(sub.global_position + fwd * 6.0 + Vector3.UP * 0.4, Vector3.UP)
 
 	if _shard:
 		_shard.rotate_y(delta * 0.55)
