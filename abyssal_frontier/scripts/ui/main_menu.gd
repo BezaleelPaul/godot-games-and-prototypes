@@ -27,6 +27,8 @@ func _ready() -> void:
 	_animate()
 	if OS.is_debug_build() and "--autostart" in OS.get_cmdline_user_args():
 		_launch_new.call_deferred()
+	elif "--3d" in OS.get_cmdline_user_args():
+		_on_3d_dive.call_deferred()
 
 
 func _build() -> void:
@@ -98,8 +100,26 @@ func _build() -> void:
 	archive_row.pressed.connect(_on_archive)
 	menu.add_child(archive_row)
 
-	var dive3d_row: MenuRow = MenuRow.new().setup("05", "3D DIVE", "TRENCH PROTOTYPE", UI.CYAN)
+	# The 3D build is a separate experience, so it gets its own labelled band
+	# instead of looking like a fifth item in the list.
+	menu.add_child(UI.spacer(8))
+	var band := HBoxContainer.new()
+	band.add_theme_constant_override("separation", 10)
+	var band_rule := ColorRect.new()
+	band_rule.color = UI.AMBER
+	band_rule.custom_minimum_size = Vector2(2, 14)
+	band_rule.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	band.add_child(band_rule)
+	band.add_child(UI.micro("3D PROTOTYPE  ·  EXPERIMENTAL  ·  F2", UI.AMBER, 10))
+	menu.add_child(band)
+
+	var dive3d_row: MenuRow = MenuRow.new().setup("05", "3D DIVE", "TRENCH PROTOTYPE", UI.AMBER)
 	dive3d_row.pressed.connect(_on_3d_dive)
+	var sc := Shortcut.new()
+	var ev := InputEventKey.new()
+	ev.physical_keycode = KEY_F2
+	sc.events = [ev]
+	dive3d_row.shortcut = sc
 	menu.add_child(dive3d_row)
 	col.add_child(menu)
 

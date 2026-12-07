@@ -69,10 +69,10 @@ func _ready() -> void:
 			add_child(model)
 
 	_lamp = SpotLight3D.new()
-	_lamp.position = Vector3(0.0, 0.15, -2.0)
-	_lamp.spot_range = 90.0
-	_lamp.spot_angle = 37.0
-	_lamp.light_energy = 85.0
+	_lamp.position = Vector3(0.0, 0.15, -3.4)
+	_lamp.spot_range = 96.0
+	_lamp.spot_angle = 34.0
+	_lamp.light_energy = 48.0
 	_lamp.light_color = Color(0.80, 0.93, 1.0)
 	_lamp.shadow_enabled = false
 	add_child(_lamp)
