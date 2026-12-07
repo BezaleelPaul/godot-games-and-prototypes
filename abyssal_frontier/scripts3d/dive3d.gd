@@ -19,6 +19,14 @@ class Crosshair extends Control:
 ## Sector shape and mood come from GameData.SECTORS; each gate rebuilds the
 ## trench at the next depth. The 2D game on `main` is untouched.
 
+const TEX_ROCK := preload("res://assets/textures3d/rock_albedo.png")
+const TEX_ROCK_NORMAL := preload("res://assets/textures3d/rock_normal.png")
+const TEX_ROCK_AO := preload("res://assets/textures3d/rock_ao.png")
+const TEX_ROCK_ROUGH := preload("res://assets/textures3d/rock_rough.png")
+const TEX_SEDIMENT := preload("res://assets/textures3d/sediment_albedo.png")
+const SHADER_ROCK := preload("res://shaders/rock_triplanar.gdshader")
+const SHADER_POST := preload("res://shaders/post_grade.gdshader")
+
 const SECTOR_COUNT := 9
 const SECTOR_MOOD := [0.10, 0.18, 0.30, 0.12, 0.40, 0.14, 0.08, 0.26, 0.45]
 
@@ -46,6 +54,7 @@ var pitch := -0.05
 
 var _env: Environment
 var _rock_mat: ShaderMaterial
+var _post_mat: ShaderMaterial
 var _enemies: Array[Creature3D] = []
 var _kills := 0
 var _dead := false
@@ -85,6 +94,7 @@ var _gate_mat: StandardMaterial3D
 
 func _ready() -> void:
 	_build_environment()
+	_build_post()
 	_build_sub()
 	_build_camera()
 	snow_setup()
@@ -178,79 +188,50 @@ func _apply_sector_mood() -> void:
 	var accent: Color = _sector_info().get("accent", UI.CYAN)
 	var deep := Color(0.016, 0.052, 0.066)
 	var mood: float = SECTOR_MOOD[clampi(sector_index, 0, SECTOR_MOOD.size() - 1)]
-	var fog := deep.lerp(accent, mood)
+	var fog := deep.lerp(accent, 0.10 + mood)
 	if _env:
 		_env.fog_light_color = fog
 		_env.background_color = fog.darkened(0.72)
 		_env.ambient_light_color = Color(0.10, 0.24, 0.28).lerp(accent, mood * 0.8)
 		# Deep sectors are dark by design, but never so dark the room is unreadable.
-		_env.ambient_light_energy = 0.55 + mood * 0.85
+		_env.ambient_light_energy = 0.80 + mood * 0.85
 	if _rock_mat:
 		_rock_mat.set_shader_parameter("fog_col", fog)
+		_rock_mat.set_shader_parameter("fog_end", 54.0 + (1.0 - mood) * 22.0)
+	if _post_mat:
+		_post_mat.set_shader_parameter("tint", Color(1, 1, 1).lerp(accent, 0.08))
+		_post_mat.set_shader_parameter("contrast", 1.06 + mood * 0.10)
+
+
+func _build_post() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 5
+	add_child(layer)
+	var rect := ColorRect.new()
+	rect.color = Color.WHITE
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(rect)
+	rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_post_mat = ShaderMaterial.new()
+	_post_mat.shader = SHADER_POST
+	rect.material = _post_mat
 
 
 func _build_shell() -> void:
 	var rock := ShaderMaterial.new()
-	var sh := Shader.new()
-	sh.code = """
-shader_type spatial;
-render_mode cull_disabled, diffuse_lambert, specular_disabled;
-
-uniform sampler2D rock_tex : source_color, filter_linear_mipmap, repeat_enable;
-uniform sampler2D sand_tex : source_color, filter_linear_mipmap, repeat_enable;
-uniform sampler2D rough_tex : filter_linear_mipmap, repeat_enable;
-uniform float tex_scale = 0.085;
-uniform vec3 fog_col = vec3(0.016, 0.052, 0.066);
-
-varying vec3 v_col;
-varying vec3 v_world;
-
-void vertex() {
-	v_col = COLOR.rgb;
-	v_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-}
-
-void fragment() {
-	// Two-sided, world-space geometric normal from screen derivatives.
-	vec3 wn = normalize(cross(dFdx(v_world), dFdy(v_world)));
-	if (dot(wn, CAMERA_POSITION_WORLD - v_world) < 0.0) {
-		wn = -wn;
-	}
-	NORMAL = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
-
-	// Triplanar projection: the shell has no UVs.
-	vec3 w = pow(abs(wn), vec3(3.0));
-	w /= max(w.x + w.y + w.z, 0.0001);
-	vec2 ux = v_world.zy * tex_scale;
-	vec2 uy = v_world.xz * tex_scale;
-	vec2 uz = v_world.xy * tex_scale;
-	vec3 rock = texture(rock_tex, ux).rgb * w.x
-		+ texture(rock_tex, uy).rgb * w.y
-		+ texture(rock_tex, uz).rgb * w.z;
-	vec3 sand = texture(sand_tex, ux).rgb * w.x
-		+ texture(sand_tex, uy).rgb * w.y
-		+ texture(sand_tex, uz).rgb * w.z;
-	float floor_mask = smoothstep(0.22, 0.78, wn.y);
-	vec3 base = mix(rock, sand, floor_mask * 0.8) * v_col;
-
-	float rough = texture(rough_tex, uy).r;
-	ROUGHNESS = clamp(rough + 0.25, 0.6, 1.0);
-	METALLIC = 0.0;
-
-	float d = length(VERTEX);
-	float fog = clamp((d - 14.0) / 46.0, 0.0, 0.88);
-	ALBEDO = mix(base, fog_col, fog);
-	EMISSION = fog_col * fog * 0.75;
-}
-"""
-	rock.shader = sh
-	rock.set_shader_parameter("rock_tex", load("res://assets/textures3d/rock_albedo.png"))
-	rock.set_shader_parameter("sand_tex", load("res://assets/textures3d/sediment_albedo.png"))
-	rock.set_shader_parameter("rough_tex", load("res://assets/textures3d/rock_rough.png"))
+	rock.shader = SHADER_ROCK
+	rock.set_shader_parameter("albedo_tex", TEX_ROCK)
+	rock.set_shader_parameter("normal_tex", TEX_ROCK_NORMAL)
+	rock.set_shader_parameter("ao_tex", TEX_ROCK_AO)
+	rock.set_shader_parameter("rough_tex", TEX_ROCK_ROUGH)
+	rock.set_shader_parameter("sand_tex", TEX_SEDIMENT)
+	rock.set_shader_parameter("texture_gain", 2.7)
+	rock.set_shader_parameter("macro_scale", 0.085)
+	rock.set_shader_parameter("micro_scale", 0.52)
 	_rock_mat = rock
 
 	var joint := StandardMaterial3D.new()
-	joint.albedo_color = Color(0.105, 0.135, 0.138)
+	joint.albedo_color = Color(0.10, 0.12, 0.125)
 	joint.roughness = 0.98
 	sector_root.add_child(TrenchView3D.build(field, rock, joint))
 
@@ -286,12 +267,14 @@ func _build_sector_lights() -> void:
 
 
 func _scatter_detail() -> void:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_texture = load("res://assets/textures3d/rock_albedo.png")
-	mat.uv1_triplanar = true
-	mat.uv1_scale = Vector3(0.09, 0.09, 0.09)
-	mat.uv1_world_triplanar = true
-	mat.roughness = 0.96
+	var mat: Material = _rock_mat
+	if mat == null:
+		mat = StandardMaterial3D.new()
+		mat.albedo_texture = TEX_ROCK
+		mat.uv1_triplanar = true
+		mat.uv1_scale = Vector3(0.09, 0.09, 0.09)
+		mat.uv1_world_triplanar = true
+		mat.roughness = 0.96
 	var sphere := SphereMesh.new()
 	sphere.radius = 1.0
 	sphere.height = 2.0

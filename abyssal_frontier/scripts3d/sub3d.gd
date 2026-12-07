@@ -72,7 +72,7 @@ func _ready() -> void:
 	_lamp.position = Vector3(0.0, 0.15, -3.4)
 	_lamp.spot_range = 96.0
 	_lamp.spot_angle = 34.0
-	_lamp.light_energy = 48.0
+	_lamp.light_energy = 62.0
 	_lamp.light_color = Color(0.80, 0.93, 1.0)
 	_lamp.shadow_enabled = false
 	add_child(_lamp)
